@@ -4,7 +4,8 @@
 	xsi:schemaLocation="https://openhab.org/schemas/addon/v1.0.0 https://openhab.org/schemas/addon-1.0.0.xsd">
 
 	<type>binding</type>
-	<name>SignalCli Binding</name>
-	<description>This is the binding for SignalCli.</description>
+	<name>Signal (signal-cli) Binding</name>
+	<description>Send and receive Signal messages via a signal-cli daemon.</description>
+	<connection>cloud</connection>
 
 </addon:addon>

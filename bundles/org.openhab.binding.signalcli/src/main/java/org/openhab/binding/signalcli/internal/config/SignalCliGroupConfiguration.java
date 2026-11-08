@@ -10,22 +10,18 @@
  *
  * SPDX-License-Identifier: EPL-2.0
  */
-package org.openhab.binding.signalcli.internal;
+package org.openhab.binding.signalcli.internal.config;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
- * The {@link SignalCliConfiguration} class contains fields mapping thing configuration parameters.
+ * Configuration of the {@code group} thing.
  *
  * @author Max Mustermann - Initial contribution
  */
 @NonNullByDefault
-public class SignalCliConfiguration {
+public class SignalCliGroupConfiguration {
 
-    /**
-     * Sample configuration parameters. Replace with your own.
-     */
-    public String hostname = "";
-    public String password = "";
-    public int refreshInterval = 600;
+    /** Base64 encoded group id as returned by signal-cli {@code listGroups}. */
+    public String groupId = "";
 }

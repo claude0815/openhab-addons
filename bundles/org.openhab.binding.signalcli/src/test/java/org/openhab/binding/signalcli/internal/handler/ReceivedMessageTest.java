@@ -1,0 +1,106 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.binding.signalcli.internal.handler;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.time.Instant;
+import java.util.Map;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+import org.junit.jupiter.api.Test;
+import org.openhab.binding.signalcli.internal.api.dto.SignalCliDto.ReceiveEvent;
+
+import com.google.gson.Gson;
+
+/**
+ * Tests for {@link ReceivedMessage}, using events in the format sent by signal-cli.
+ *
+ * @author Max Mustermann - Initial contribution
+ */
+@NonNullByDefault
+class ReceivedMessageTest {
+
+    private final Gson gson = new Gson();
+
+    private @Nullable ReceivedMessage parse(String json) {
+        ReceiveEvent event = gson.fromJson(json, ReceiveEvent.class);
+        assertNotNull(event);
+        return ReceivedMessage.from(event);
+    }
+
+    @Test
+    void parsesDirectMessage() {
+        ReceivedMessage message = parse("""
+                {"account":"+4911","envelope":{"source":"+33123456789","sourceNumber":"+33123456789",\
+                "sourceUuid":"11111111-1111-4111-8111-111111111111","sourceName":"Alice","sourceDevice":1,\
+                "timestamp":1631458508784,"dataMessage":{"timestamp":1631458508784,"message":"foobar",\
+                "expiresInSeconds":0,"viewOnce":false,"mentions":[],"attachments":[],"contacts":[]}}}
+                """);
+
+        assertEquals(new ReceivedMessage("+33123456789", "11111111-1111-4111-8111-111111111111", "Alice", null,
+                "foobar", Instant.ofEpochMilli(1631458508784L)), message);
+    }
+
+    @Test
+    void parsesGroupMessage() {
+        ReceivedMessage message = parse("""
+                {"account":"+4911","envelope":{"sourceNumber":null,"sourceUuid":"11111111-1111-4111-8111-111111111111",\
+                "timestamp":5,"dataMessage":{"timestamp":5,"message":"hi","groupInfo":{"groupId":"Pmpi+EfP=",\
+                "groupName":"Family","revision":3,"type":"DELIVER"}}}}
+                """);
+
+        assertNotNull(message);
+        assertEquals("Pmpi+EfP=", message.groupId());
+        assertEquals("11111111-1111-4111-8111-111111111111", message.sender());
+        assertTrue(message.isInGroup("Pmpi+EfP="));
+        assertFalse(message.isDirectMessageFrom("11111111-1111-4111-8111-111111111111"));
+    }
+
+    @Test
+    void ignoresEventsWithoutText() {
+        assertNull(parse("""
+                {"account":"+4911","envelope":{"sourceNumber":"+33","timestamp":5,\
+                "receiptMessage":{"when":5,"isDelivery":true,"isRead":false,"timestamps":[4]}}}
+                """));
+        assertNull(parse("""
+                {"account":"+4911","envelope":{"sourceNumber":"+33","timestamp":5,\
+                "syncMessage":{"sentMessage":{"destinationNumber":"+44","timestamp":5,"message":"from my phone"}}}}
+                """));
+        assertNull(parse("""
+                {"account":"+4911","envelope":{"sourceNumber":"+33","timestamp":5,\
+                "dataMessage":{"timestamp":5,"message":null,"attachments":[{"contentType":"image/jpeg"}]}}}
+                """));
+        assertNull(parse("""
+                {"account":"+4911","exception":{"message":"decryption failed","type":"ProtocolException"}}
+                """));
+    }
+
+    @Test
+    void matchesDirectMessageByNumberOrAci() {
+        ReceivedMessage message = new ReceivedMessage("+33", "11111111-1111-4111-8111-111111111111", null, null, "x",
+                Instant.EPOCH);
+
+        assertTrue(message.isDirectMessageFrom("+33"));
+        assertTrue(message.isDirectMessageFrom("11111111-1111-4111-8111-111111111111".toUpperCase()));
+        assertFalse(message.isDirectMessageFrom("+34"));
+    }
+
+    @Test
+    void eventPayloadOmitsUnknownFields() {
+        ReceivedMessage message = new ReceivedMessage("+33", null, null, null, "x", Instant.ofEpochMilli(7));
+
+        assertEquals(Map.of("sender", "+33", "text", "x", "timestamp", 7L), message.toEventPayload());
+    }
+}

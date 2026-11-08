@@ -12,6 +12,8 @@
  */
 package org.openhab.binding.signalcli.internal;
 
+import java.util.Set;
+
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.thing.ThingTypeUID;
 
@@ -24,11 +26,26 @@ import org.openhab.core.thing.ThingTypeUID;
 @NonNullByDefault
 public class SignalCliBindingConstants {
 
-    private static final String BINDING_ID = "signalcli";
+    public static final String BINDING_ID = "signalcli";
 
-    // List of all Thing Type UIDs
-    public static final ThingTypeUID THING_TYPE_SAMPLE = new ThingTypeUID(BINDING_ID, "sample");
+    public static final ThingTypeUID THING_TYPE_ACCOUNT = new ThingTypeUID(BINDING_ID, "account");
+    public static final ThingTypeUID THING_TYPE_CONTACT = new ThingTypeUID(BINDING_ID, "contact");
+    public static final ThingTypeUID THING_TYPE_GROUP = new ThingTypeUID(BINDING_ID, "group");
 
-    // List of all Channel ids
-    public static final String CHANNEL_1 = "channel1";
+    public static final Set<ThingTypeUID> RECIPIENT_THING_TYPES = Set.of(THING_TYPE_CONTACT, THING_TYPE_GROUP);
+    public static final Set<ThingTypeUID> SUPPORTED_THING_TYPES = Set.of(THING_TYPE_ACCOUNT, THING_TYPE_CONTACT,
+            THING_TYPE_GROUP);
+
+    // Channels
+    public static final String CHANNEL_SEND = "send";
+    public static final String CHANNEL_LAST_MESSAGE_TEXT = "last-message-text";
+    public static final String CHANNEL_LAST_MESSAGE_SENDER = "last-message-sender";
+    public static final String CHANNEL_LAST_MESSAGE_SENDER_NAME = "last-message-sender-name";
+    public static final String CHANNEL_LAST_MESSAGE_GROUP = "last-message-group";
+    public static final String CHANNEL_LAST_MESSAGE_TIMESTAMP = "last-message-timestamp";
+    public static final String CHANNEL_MESSAGE_RECEIVED = "message-received";
+
+    // Configuration parameters, also used as representation properties of discovered Things
+    public static final String CONFIG_RECIPIENT = "recipient";
+    public static final String CONFIG_GROUP_ID = "groupId";
 }

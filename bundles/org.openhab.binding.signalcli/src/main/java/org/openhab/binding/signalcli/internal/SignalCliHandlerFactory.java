@@ -14,16 +14,21 @@ package org.openhab.binding.signalcli.internal;
 
 import static org.openhab.binding.signalcli.internal.SignalCliBindingConstants.*;
 
-import java.util.Set;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.HttpClient;
+import org.openhab.binding.signalcli.internal.handler.SignalCliAccountHandler;
+import org.openhab.binding.signalcli.internal.handler.SignalCliRecipientHandler;
+import org.openhab.core.io.net.http.HttpClientFactory;
+import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.thing.binding.BaseThingHandlerFactory;
 import org.openhab.core.thing.binding.ThingHandler;
 import org.openhab.core.thing.binding.ThingHandlerFactory;
+import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Reference;
 
 /**
  * The {@link SignalCliHandlerFactory} is responsible for creating things and thing
@@ -35,21 +40,27 @@ import org.osgi.service.component.annotations.Component;
 @Component(configurationPid = "binding.signalcli", service = ThingHandlerFactory.class)
 public class SignalCliHandlerFactory extends BaseThingHandlerFactory {
 
-    private static final Set<ThingTypeUID> SUPPORTED_THING_TYPES_UIDS = Set.of(THING_TYPE_SAMPLE);
+    private final HttpClient httpClient;
+
+    @Activate
+    public SignalCliHandlerFactory(@Reference HttpClientFactory httpClientFactory) {
+        this.httpClient = httpClientFactory.getCommonHttpClient();
+    }
 
     @Override
     public boolean supportsThingType(ThingTypeUID thingTypeUID) {
-        return SUPPORTED_THING_TYPES_UIDS.contains(thingTypeUID);
+        return SUPPORTED_THING_TYPES.contains(thingTypeUID);
     }
 
     @Override
     protected @Nullable ThingHandler createHandler(Thing thing) {
         ThingTypeUID thingTypeUID = thing.getThingTypeUID();
-
-        if (THING_TYPE_SAMPLE.equals(thingTypeUID)) {
-            return new SignalCliHandler(thing);
+        if (THING_TYPE_ACCOUNT.equals(thingTypeUID) && thing instanceof Bridge bridge) {
+            return new SignalCliAccountHandler(bridge, httpClient);
         }
-
+        if (RECIPIENT_THING_TYPES.contains(thingTypeUID)) {
+            return new SignalCliRecipientHandler(thing);
+        }
         return null;
     }
 }

@@ -4,45 +4,149 @@
 	xmlns:thing="https://openhab.org/schemas/thing-description/v1.0.0"
 	xsi:schemaLocation="https://openhab.org/schemas/thing-description/v1.0.0 https://openhab.org/schemas/thing-description-1.0.0.xsd">
 
-	<!-- Sample Thing Type -->
-	<thing-type id="sample">
-		<!-- Comment this in for Things which need a Bridge to function.
-			<supported-bridge-type-refs>
-			<bridge-type-ref id="SignalCliBridge" />
-			</supported-bridge-type-refs>
-		-->
-
-		<label>SignalCli Binding Thing</label>
-		<description>Sample thing for SignalCli Binding</description>
+	<bridge-type id="account">
+		<label>Signal Account</label>
+		<description>A Signal account served by a signal-cli daemon in HTTP mode</description>
+		<semantic-equipment-tag>WebService</semantic-equipment-tag>
 
 		<channels>
-			<channel id="channel1" typeId="sample-channel"/>
+			<channel id="last-message-text" typeId="last-message-text"/>
+			<channel id="last-message-sender" typeId="last-message-sender"/>
+			<channel id="last-message-sender-name" typeId="last-message-sender-name"/>
+			<channel id="last-message-group" typeId="last-message-group"/>
+			<channel id="last-message-timestamp" typeId="last-message-timestamp"/>
+			<channel id="message-received" typeId="message-received"/>
 		</channels>
 
 		<config-description>
-			<parameter name="hostname" type="text" required="true">
-				<context>network-address</context>
-				<label>Hostname</label>
-				<description>Hostname or IP address of the device</description>
+			<parameter name="url" type="text" required="true">
+				<context>url</context>
+				<label>Daemon URL</label>
+				<description>Base URL of the signal-cli daemon started with --http, e.g. http://localhost:8080.</description>
+				<default>http://localhost:8080</default>
 			</parameter>
-			<parameter name="password" type="text" required="true">
-				<context>password</context>
-				<label>Password</label>
-				<description>Password to access the device</description>
+			<parameter name="account" type="text">
+				<label>Account</label>
+				<description>Phone number (e.g. +4917012345678) or ACI of the account. Only required if the daemon serves
+					multiple
+					accounts (started without -a).</description>
 			</parameter>
-			<parameter name="refreshInterval" type="integer" unit="s" min="1">
-				<label>Refresh Interval</label>
-				<description>Interval the device is polled in sec.</description>
-				<default>600</default>
-				<advanced>true</advanced>
+		</config-description>
+	</bridge-type>
+
+	<thing-type id="contact">
+		<supported-bridge-type-refs>
+			<bridge-type-ref id="account"/>
+		</supported-bridge-type-refs>
+
+		<label>Signal Contact</label>
+		<description>A conversation with a single Signal contact</description>
+		<semantic-equipment-tag>WebService</semantic-equipment-tag>
+
+		<channels>
+			<channel id="send" typeId="send"/>
+			<channel id="last-message-text" typeId="last-message-text"/>
+			<channel id="last-message-timestamp" typeId="last-message-timestamp"/>
+			<channel id="message-received" typeId="message-received"/>
+		</channels>
+
+		<representation-property>recipient</representation-property>
+
+		<config-description>
+			<parameter name="recipient" type="text" required="true">
+				<label>Recipient</label>
+				<description>Phone number in international format (e.g. +4917012345678), ACI or username of the contact.
+					Received
+					messages can only be assigned to contacts configured by phone number or ACI.</description>
 			</parameter>
 		</config-description>
 	</thing-type>
 
-	<!-- Sample Channel Type -->
-	<channel-type id="sample-channel">
-		<item-type>Number:Temperature</item-type>
-		<label>Example Temperature</label><!-- Use uppercase words, except prepositions. 2-3 words, max 25 chars -->
-		<description>Sample channel for SignalCli Binding</description>
+	<thing-type id="group">
+		<supported-bridge-type-refs>
+			<bridge-type-ref id="account"/>
+		</supported-bridge-type-refs>
+
+		<label>Signal Group</label>
+		<description>A Signal group the account is a member of</description>
+		<semantic-equipment-tag>WebService</semantic-equipment-tag>
+
+		<channels>
+			<channel id="send" typeId="send"/>
+			<channel id="last-message-text" typeId="last-message-text"/>
+			<channel id="last-message-sender" typeId="last-message-sender"/>
+			<channel id="last-message-sender-name" typeId="last-message-sender-name"/>
+			<channel id="last-message-timestamp" typeId="last-message-timestamp"/>
+			<channel id="message-received" typeId="message-received"/>
+		</channels>
+
+		<representation-property>groupId</representation-property>
+
+		<config-description>
+			<parameter name="groupId" type="text" required="true">
+				<label>Group ID</label>
+				<description>Base64 encoded group ID as shown by "signal-cli listGroups".</description>
+			</parameter>
+		</config-description>
+	</thing-type>
+
+	<channel-type id="send">
+		<item-type>String</item-type>
+		<label>Send Message</label>
+		<description>Sends the text of a command as message to the contact or group</description>
+		<tags>
+			<tag>Control</tag>
+		</tags>
+		<autoUpdatePolicy>veto</autoUpdatePolicy>
+	</channel-type>
+
+	<channel-type id="last-message-text">
+		<item-type>String</item-type>
+		<label>Last Message</label>
+		<description>Text of the last received message</description>
+		<tags>
+			<tag>Status</tag>
+		</tags>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="last-message-sender">
+		<item-type>String</item-type>
+		<label>Last Message Sender</label>
+		<description>Phone number, or ACI if the number is unknown, of the sender of the last received message</description>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="last-message-sender-name">
+		<item-type>String</item-type>
+		<label>Last Message Sender Name</label>
+		<description>Name of the sender of the last received message</description>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="last-message-group">
+		<item-type>String</item-type>
+		<label>Last Message Group</label>
+		<description>Group ID of the last received message; UNDEF for a direct message</description>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="last-message-timestamp">
+		<item-type>DateTime</item-type>
+		<label>Last Message Time</label>
+		<description>Time the last received message was sent</description>
+		<tags>
+			<tag>Status</tag>
+			<tag>Timestamp</tag>
+		</tags>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="message-received">
+		<kind>trigger</kind>
+		<label>Message Received</label>
+		<description>Triggered for every received text message; the event is a JSON object with the fields sender,
+			senderName,
+			groupId, text and timestamp</description>
 	</channel-type>
 </thing:thing-descriptions>
