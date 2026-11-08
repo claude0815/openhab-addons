@@ -387,6 +387,7 @@
 /bundles/org.openhab.binding.shelly/ @markus7017
 /bundles/org.openhab.binding.siemenshvac/ @lo92fr
 /bundles/org.openhab.binding.siemensrds/ @andrewfg
+/bundles/org.openhab.binding.signalcli/ @TODO_GITHUB_USER
 /bundles/org.openhab.binding.silvercrestwifisocket/ @jmvaz
 /bundles/org.openhab.binding.sinope/ @chaton78
 /bundles/org.openhab.binding.sleepiq/ @syphr42 @mhilbush
