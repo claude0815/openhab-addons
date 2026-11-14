@@ -33,4 +33,7 @@ public class SignalCliAccountConfiguration {
 
     /** Password for HTTP Basic authentication. */
     public String password = "";
+
+    /** Received messages older than this number of seconds are ignored; 0 disables the check. */
+    public int maxMessageAge = 300;
 }

@@ -16,6 +16,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
@@ -74,6 +76,7 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
     /** Incremented on every (re)initialization and disposal, so callbacks of an old event stream are ignored. */
     private final AtomicInteger generation = new AtomicInteger();
 
+    private volatile Duration maxMessageAge = Duration.ZERO;
     private volatile @Nullable SignalCliRpcClient rpcClient;
     private @Nullable SignalCliEventStream eventStream;
 
@@ -93,6 +96,8 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
         }
         String account = config.account.isBlank() ? null : config.account.trim();
         String authorization = basicAuthorization(config.username, config.password);
+
+        maxMessageAge = Duration.ofSeconds(Math.max(0, config.maxMessageAge));
 
         int currentGeneration = generation.incrementAndGet();
         rpcClient = new SignalCliRpcClient(httpClient, gson, baseUri, account, authorization);
@@ -212,6 +217,12 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
         }
         ReceivedMessage message = ReceivedMessage.from(event);
         if (message == null) {
+            return;
+        }
+        if (message.isOlderThan(maxMessageAge, Instant.now())) {
+            // e.g. queued while signal-cli or openHAB was not running; acting on it now could be dangerous
+            logger.debug("Ignoring message received by the Signal server at {}, as it is older than {} s",
+                    message.serverTimestamp(), maxMessageAge.toSeconds());
             return;
         }
         ReceivedMessagePublisher.publish(message, gson, this::updateState, this::triggerChannel);

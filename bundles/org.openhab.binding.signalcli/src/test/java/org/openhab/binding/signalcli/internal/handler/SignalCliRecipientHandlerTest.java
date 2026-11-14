@@ -120,9 +120,11 @@ class SignalCliRecipientHandlerTest {
         ChannelUID nameChannel = new ChannelUID(handler.getThing().getUID(), CHANNEL_LAST_MESSAGE_SENDER_NAME);
         ChannelUID triggerChannel = new ChannelUID(handler.getThing().getUID(), CHANNEL_MESSAGE_RECEIVED);
 
-        handler.onMessageReceived(new ReceivedMessage("+33", null, null, "other=", "elsewhere", Instant.EPOCH));
-        handler.onMessageReceived(new ReceivedMessage("+33", null, null, null, "direct", Instant.EPOCH));
-        handler.onMessageReceived(new ReceivedMessage("+33", null, null, "abc=", "for us", Instant.EPOCH));
+        handler.onMessageReceived(
+                new ReceivedMessage("+33", null, null, "other=", "elsewhere", Instant.EPOCH, Instant.EPOCH));
+        handler.onMessageReceived(new ReceivedMessage("+33", null, null, null, "direct", Instant.EPOCH, Instant.EPOCH));
+        handler.onMessageReceived(
+                new ReceivedMessage("+33", null, null, "abc=", "for us", Instant.EPOCH, Instant.EPOCH));
 
         verify(callback).stateUpdated(textChannel, new StringType("for us"));
         verify(callback, never()).stateUpdated(textChannel, new StringType("elsewhere"));

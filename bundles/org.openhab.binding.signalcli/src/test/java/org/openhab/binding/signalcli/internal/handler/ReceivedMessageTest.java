@@ -14,6 +14,7 @@ package org.openhab.binding.signalcli.internal.handler;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 
@@ -46,12 +47,13 @@ class ReceivedMessageTest {
         ReceivedMessage message = parse("""
                 {"account":"+4911","envelope":{"source":"+33123456789","sourceNumber":"+33123456789",\
                 "sourceUuid":"11111111-1111-4111-8111-111111111111","sourceName":"Alice","sourceDevice":1,\
-                "timestamp":1631458508784,"dataMessage":{"timestamp":1631458508784,"message":"foobar",\
+                "timestamp":1631458508784,"serverReceivedTimestamp":1631458509000,\
+                "dataMessage":{"timestamp":1631458508784,"message":"foobar",\
                 "expiresInSeconds":0,"viewOnce":false,"mentions":[],"attachments":[],"contacts":[]}}}
                 """);
 
         assertEquals(new ReceivedMessage("+33123456789", "11111111-1111-4111-8111-111111111111", "Alice", null,
-                "foobar", Instant.ofEpochMilli(1631458508784L)), message);
+                "foobar", Instant.ofEpochMilli(1631458508784L), Instant.ofEpochMilli(1631458509000L)), message);
     }
 
     @Test
@@ -90,9 +92,64 @@ class ReceivedMessageTest {
     }
 
     @Test
+    void acceptsNoteToSelfWrittenOnAnotherDevice() {
+        ReceivedMessage message = parse(
+                """
+                        {"account":"+4911","envelope":{"sourceNumber":"+4911","sourceUuid":"22222222-2222-4222-8222-222222222222",\
+                        "sourceDevice":1,"timestamp":5,"serverReceivedTimestamp":6,"syncMessage":{"sentMessage":\
+                        {"destinationNumber":"+4911","destinationUuid":"22222222-2222-4222-8222-222222222222","timestamp":5,\
+                        "message":"garage status"}}}}
+                        """);
+
+        assertNotNull(message);
+        assertEquals("garage status", message.text());
+        assertEquals("+4911", message.sender());
+        assertTrue(message.isDirectMessageFrom(new SignalRecipient.Individual("+4911")));
+    }
+
+    @Test
+    void ignoresMessagesSentToOthersFromAnotherDevice() {
+        assertNull(
+                parse("""
+                        {"account":"+4911","envelope":{"sourceNumber":"+4911","sourceUuid":"22222222-2222-4222-8222-222222222222",\
+                        "timestamp":5,"syncMessage":{"sentMessage":{"destinationNumber":"+44",\
+                        "destinationUuid":"33333333-3333-4333-8333-333333333333","timestamp":5,"message":"private"}}}}
+                        """));
+        assertNull(
+                parse("""
+                        {"account":"+4911","envelope":{"sourceNumber":"+4911","sourceUuid":"22222222-2222-4222-8222-222222222222",\
+                        "timestamp":5,"syncMessage":{"sentMessage":{"destinationNumber":null,"destinationUuid":null,"timestamp":5,\
+                        "message":"to a group","groupInfo":{"groupId":"abc=","type":"DELIVER"}}}}}
+                        """));
+    }
+
+    @Test
+    void serverTimestampFallsBackToSenderTimestamp() {
+        ReceivedMessage message = parse("""
+                {"envelope":{"sourceNumber":"+33","timestamp":5,"dataMessage":{"timestamp":5,"message":"x"}}}
+                """);
+
+        assertNotNull(message);
+        assertEquals(Instant.ofEpochMilli(5), message.serverTimestamp());
+    }
+
+    @Test
+    void detectsOutdatedMessages() {
+        Instant received = Instant.parse("2026-01-01T12:00:00Z");
+        // the sender claims a current time, but the server timestamp counts
+        ReceivedMessage message = new ReceivedMessage("+33", null, null, null, "x", received.plusSeconds(3600),
+                received);
+
+        assertFalse(message.isOlderThan(Duration.ofSeconds(300), received.plusSeconds(300)));
+        assertTrue(message.isOlderThan(Duration.ofSeconds(300), received.plusSeconds(301)));
+        assertFalse(message.isOlderThan(Duration.ZERO, received.plusSeconds(1_000_000)));
+        assertFalse(message.isOlderThan(Duration.ofSeconds(300), received.minusSeconds(60)));
+    }
+
+    @Test
     void matchesDirectMessageByNumberOrAci() {
         ReceivedMessage message = new ReceivedMessage("+33", "11111111-1111-4111-8111-111111111111", null, null, "x",
-                Instant.EPOCH);
+                Instant.EPOCH, Instant.EPOCH);
 
         assertTrue(message.isDirectMessageFrom(new SignalRecipient.Individual("+33")));
         assertTrue(message.isDirectMessageFrom(
@@ -102,7 +159,8 @@ class ReceivedMessageTest {
 
     @Test
     void eventPayloadOmitsUnknownFields() {
-        ReceivedMessage message = new ReceivedMessage("+33", null, null, null, "x", Instant.ofEpochMilli(7));
+        ReceivedMessage message = new ReceivedMessage("+33", null, null, null, "x", Instant.ofEpochMilli(7),
+                Instant.ofEpochMilli(9));
 
         assertEquals(Map.of("sender", "+33", "text", "x", "timestamp", 7L), message.toEventPayload());
     }

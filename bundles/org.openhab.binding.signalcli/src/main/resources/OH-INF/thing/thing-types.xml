@@ -44,6 +44,16 @@
 				<description>Password for HTTP Basic authentication.</description>
 				<advanced>true</advanced>
 			</parameter>
+			<parameter name="maxMessageAge" type="integer" min="0" unit="s">
+				<label>Maximum Message Age</label>
+				<description>Received messages are ignored if the Signal server received them longer ago, e.g. because
+					signal-cli or
+					openHAB was not running. This prevents rules from executing outdated commands. Set to 0 to
+					accept messages of any
+					age.</description>
+				<default>300</default>
+				<advanced>true</advanced>
+			</parameter>
 		</config-description>
 	</bridge-type>
 

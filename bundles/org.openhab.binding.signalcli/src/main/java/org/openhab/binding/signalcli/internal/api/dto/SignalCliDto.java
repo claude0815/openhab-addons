@@ -38,7 +38,16 @@ public class SignalCliDto {
     }
 
     public record Envelope(String sourceNumber, String sourceUuid, String sourceName, long timestamp,
-            DataMessage dataMessage) {
+            long serverReceivedTimestamp, DataMessage dataMessage, SyncMessage syncMessage) {
+    }
+
+    /** Message of another device of the own account, e.g. the transcript of a message sent there. */
+    public record SyncMessage(SentMessage sentMessage) {
+    }
+
+    /** A message sent by another device of the own account; signal-cli inlines the fields of the data message. */
+    public record SentMessage(String destinationNumber, String destinationUuid, long timestamp, String message,
+            GroupInfo groupInfo) {
     }
 
     public record DataMessage(long timestamp, String message, GroupInfo groupInfo) {
