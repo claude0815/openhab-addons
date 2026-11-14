@@ -12,10 +12,12 @@
  */
 package org.openhab.binding.signalcli.internal.api;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -51,6 +53,8 @@ public class SignalCliEventStream {
 
     public static final String EVENTS_PATH = "api/v1/events";
 
+    private static final String EVENT_STREAM_TYPE = "text/event-stream";
+
     /**
      * signal-cli sends a keep-alive comment every 15 seconds by default ({@code --sse-keepalive-interval}),
      * so a silent connection is considered dead after this time.
@@ -78,6 +82,7 @@ public class SignalCliEventStream {
 
     private final HttpClient httpClient;
     private final URI eventsUri;
+    private final @Nullable String authorization;
     private final ScheduledExecutorService scheduler;
     private final Listener listener;
 
@@ -92,10 +97,12 @@ public class SignalCliEventStream {
      * @param baseUri base URI of the daemon ending with a slash, e.g. {@code http://localhost:8080/}
      * @param account account to receive messages for in multi-account mode, or {@code null} for a single-account
      *            daemon
+     * @param authorization value of the {@code Authorization} header, or {@code null} to send none
      */
     public SignalCliEventStream(HttpClient httpClient, URI baseUri, @Nullable String account,
-            ScheduledExecutorService scheduler, Listener listener) {
+            @Nullable String authorization, ScheduledExecutorService scheduler, Listener listener) {
         this.httpClient = httpClient;
+        this.authorization = authorization;
         this.eventsUri = baseUri.resolve(account == null ? EVENTS_PATH
                 : EVENTS_PATH + "?account=" + URLEncoder.encode(account, StandardCharsets.UTF_8));
         this.scheduler = scheduler;
@@ -141,8 +148,13 @@ public class SignalCliEventStream {
             if (!running || currentRequest != null) {
                 return;
             }
-            request = httpClient.newRequest(eventsUri).method(HttpMethod.GET)
-                    .header(HttpHeader.ACCEPT, "text/event-stream").idleTimeout(IDLE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            // redirects are not followed, so credentials are only sent to the configured host
+            request = httpClient.newRequest(eventsUri).method(HttpMethod.GET).followRedirects(false)
+                    .header(HttpHeader.ACCEPT, EVENT_STREAM_TYPE).idleTimeout(IDLE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            String localAuthorization = authorization;
+            if (localAuthorization != null) {
+                request.header(HttpHeader.AUTHORIZATION, localAuthorization);
+            }
             String eventId = lastEventId;
             if (eventId != null) {
                 request.header("Last-Event-ID", eventId);
@@ -165,6 +177,7 @@ public class SignalCliEventStream {
         private final Request request;
         private final ServerSentEventParser parser = new ServerSentEventParser(this::onServerSentEvent);
         private boolean connected;
+        private boolean wrongContentType;
 
         StreamListener(Request request) {
             this.request = request;
@@ -173,6 +186,13 @@ public class SignalCliEventStream {
         @Override
         public void onHeaders(@Nullable Response response) {
             if (response == null || response.getStatus() != HttpStatus.OK_200 || !isCurrent(request)) {
+                return;
+            }
+            String contentType = response.getHeaders().get(HttpHeader.CONTENT_TYPE);
+            if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith(EVENT_STREAM_TYPE)) {
+                // e.g. the login page of a reverse proxy; onComplete reports the problem
+                wrongContentType = true;
+                request.abort(new IOException("Unexpected content type " + contentType));
                 return;
             }
             connected = true;
@@ -220,10 +240,12 @@ public class SignalCliEventStream {
             Throwable failure = result == null ? null : result.getFailure();
             String reason;
             boolean configurationProblem = false;
-            if (status != 0 && status != HttpStatus.OK_200) {
+            if (wrongContentType) {
+                reason = "The URL does not provide the event stream of a signal-cli daemon";
+                configurationProblem = true;
+            } else if (status != 0 && status != HttpStatus.OK_200) {
                 reason = SignalCliRpcClient.describeHttpError(status);
-                configurationProblem = status == HttpStatus.BAD_REQUEST_400 || status == HttpStatus.NOT_FOUND_404
-                        || status == HttpStatus.MISDIRECTED_REQUEST_421;
+                configurationProblem = status != HttpStatus.TOO_MANY_REQUESTS_429 && status >= 300 && status < 500;
             } else if (failure != null) {
                 reason = "Connection to signal-cli daemon failed: " + failure.getMessage();
             } else {

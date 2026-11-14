@@ -15,7 +15,9 @@ package org.openhab.binding.signalcli.internal.handler;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -90,10 +92,11 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
             return;
         }
         String account = config.account.isBlank() ? null : config.account.trim();
+        String authorization = basicAuthorization(config.username, config.password);
 
         int currentGeneration = generation.incrementAndGet();
-        rpcClient = new SignalCliRpcClient(httpClient, gson, baseUri, account);
-        SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, account, scheduler,
+        rpcClient = new SignalCliRpcClient(httpClient, gson, baseUri, account, authorization);
+        SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, account, authorization, scheduler,
                 new EventStreamListener(currentGeneration));
         eventStream = stream;
         updateStatus(ThingStatus.UNKNOWN);
@@ -164,7 +167,9 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
         try {
             URI uri = new URI(trimmed);
             String scheme = uri.getScheme();
-            if (scheme == null || uri.getHost() == null || uri.getRawQuery() != null || uri.getRawFragment() != null
+            // credentials in the URL are rejected, as URLs are logged and shown in the UI
+            if (scheme == null || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
+                    || uri.getRawFragment() != null
                     || !List.of("http", "https").contains(scheme.toLowerCase(Locale.ROOT))) {
                 return null;
             }
@@ -172,6 +177,18 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
         } catch (URISyntaxException e) {
             return null;
         }
+    }
+
+    /**
+     * @return the value of the {@code Authorization} header for HTTP Basic authentication, or {@code null} if no
+     *         user name is configured
+     */
+    static @Nullable String basicAuthorization(String username, String password) {
+        if (username.isBlank()) {
+            return null;
+        }
+        String credentials = username.trim() + ":" + password;
+        return "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
     }
 
     private void onEvent(String type, String data) {

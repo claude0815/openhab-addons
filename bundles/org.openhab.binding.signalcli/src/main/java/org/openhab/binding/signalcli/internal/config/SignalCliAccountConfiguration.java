@@ -27,4 +27,10 @@ public class SignalCliAccountConfiguration {
 
     /** Account (phone number or ACI) to use; only required if the daemon runs in multi-account mode. */
     public String account = "";
+
+    /** User name for HTTP Basic authentication, if the daemon is protected by a reverse proxy. */
+    public String username = "";
+
+    /** Password for HTTP Basic authentication. */
+    public String password = "";
 }

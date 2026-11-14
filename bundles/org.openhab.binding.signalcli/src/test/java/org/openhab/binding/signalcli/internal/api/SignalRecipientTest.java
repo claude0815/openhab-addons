@@ -53,6 +53,27 @@ class SignalRecipientTest {
     }
 
     @Test
+    void otherIdentifiersAreLeftToSignalCli() {
+        // signal-cli normalizes numbers itself and understands these prefixes
+        for (String identifier : List.of("0170 1234567", "+49 170 1234567", "u:alice.42",
+                "PNI:11111111-1111-4111-8111-111111111111")) {
+            assertEquals(Map.of("recipient", List.of(identifier)),
+                    paramsOf(new SignalRecipient.Individual(identifier)));
+        }
+    }
+
+    @Test
+    void matchesSenderByNumberOrAci() {
+        String aci = "11111111-1111-4111-8111-111111111111";
+
+        assertTrue(new SignalRecipient.Individual("+49 (170) 123-4567").matches("+491701234567", null));
+        assertTrue(new SignalRecipient.Individual(aci.toUpperCase()).matches(null, aci));
+        assertFalse(new SignalRecipient.Individual("+491701234567").matches("+491701234568", aci));
+        assertFalse(new SignalRecipient.Individual("alice.42").matches("+491701234567", aci));
+        assertFalse(new SignalRecipient.Individual("+491701234567").matches(null, null));
+    }
+
+    @Test
     void groupIsSentAsGroupId() {
         assertEquals(Map.of("groupId", "abc="), paramsOf(new SignalRecipient.Group("abc=")));
     }

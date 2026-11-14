@@ -43,4 +43,15 @@ class SignalCliAccountHandlerTest {
         assertNull(SignalCliAccountHandler.parseBaseUri("http://localhost:8080/?a=b"));
         assertNull(SignalCliAccountHandler.parseBaseUri("http://local host"));
     }
+
+    @Test
+    void rejectsCredentialsInUrl() {
+        assertNull(SignalCliAccountHandler.parseBaseUri("https://user:secret@proxy.example/"));
+    }
+
+    @Test
+    void createsBasicAuthorization() {
+        assertNull(SignalCliAccountHandler.basicAuthorization(" ", "ignored"));
+        assertEquals("Basic dXNlcjpww6Rzcw==", SignalCliAccountHandler.basicAuthorization("user", "päss"));
+    }
 }

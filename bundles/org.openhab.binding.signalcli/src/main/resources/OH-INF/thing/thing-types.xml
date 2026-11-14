@@ -31,6 +31,19 @@
 					multiple
 					accounts (started without -a).</description>
 			</parameter>
+			<parameter name="username" type="text">
+				<label>User Name</label>
+				<description>User name for HTTP Basic authentication. Only required if the daemon is protected by a reverse
+					proxy, as
+					signal-cli itself has no authentication.</description>
+				<advanced>true</advanced>
+			</parameter>
+			<parameter name="password" type="text">
+				<context>password</context>
+				<label>Password</label>
+				<description>Password for HTTP Basic authentication.</description>
+				<advanced>true</advanced>
+			</parameter>
 		</config-description>
 	</bridge-type>
 

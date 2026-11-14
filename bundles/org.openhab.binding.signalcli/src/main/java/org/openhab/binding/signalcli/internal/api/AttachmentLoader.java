@@ -12,9 +12,11 @@
  */
 package org.openhab.binding.signalcli.internal.api;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLConnection;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -82,6 +84,9 @@ public class AttachmentLoader {
         ContentResponse response;
         try {
             response = listener.get(DOWNLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            request.abort(e);
+            throw e;
         } catch (TimeoutException e) {
             request.abort(e);
             throw new IOException("Timeout while downloading attachment " + url, e);
@@ -108,6 +113,25 @@ public class AttachmentLoader {
         }
     }
 
+    /**
+     * Signal apps only show an attachment as image or video if its MIME type says so. The type reported by the
+     * server or operating system is often missing or generic, so it is derived from the file name or content then.
+     */
+    private static String detectMimeType(byte[] content, @Nullable String mimeType, @Nullable String fileName) {
+        if (mimeType != null && !mimeType.isBlank() && !DEFAULT_MIME_TYPE.equalsIgnoreCase(mimeType.trim())) {
+            return mimeType.trim();
+        }
+        String guessed = fileName == null ? null : URLConnection.guessContentTypeFromName(fileName);
+        if (guessed == null) {
+            try {
+                guessed = URLConnection.guessContentTypeFromStream(new ByteArrayInputStream(content));
+            } catch (IOException e) {
+                // cannot happen for an in-memory stream
+            }
+        }
+        return guessed == null ? DEFAULT_MIME_TYPE : guessed;
+    }
+
     private String readFile(String location) throws IOException {
         Path path;
         try {
@@ -128,7 +152,7 @@ public class AttachmentLoader {
 
     static String encode(byte[] content, @Nullable String mimeType, @Nullable String fileName) {
         StringBuilder uri = new StringBuilder("data:");
-        uri.append(mimeType == null || mimeType.isBlank() ? DEFAULT_MIME_TYPE : mimeType.trim());
+        uri.append(detectMimeType(content, mimeType, fileName));
         if (fileName != null && !fileName.isBlank()) {
             // signal-cli URL-decodes data URI parameter values
             uri.append(";filename=").append(URLEncoder.encode(fileName, StandardCharsets.UTF_8));

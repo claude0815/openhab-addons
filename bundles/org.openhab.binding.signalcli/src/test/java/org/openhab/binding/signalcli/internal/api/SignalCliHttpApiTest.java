@@ -118,7 +118,7 @@ class SignalCliHttpApiTest {
             respond(exchange, 200, "{\"jsonrpc\":\"2.0\",\"result\":{\"timestamp\":999,\"results\":[]},\"id\":"
                     + request.get("id") + "}");
         });
-        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, "+4911");
+        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, "+4911", null);
 
         long timestamp = client.sendMessage(new SignalRecipient.Individual("+4922"), "Hallo", List.of());
 
@@ -138,7 +138,7 @@ class SignalCliHttpApiTest {
     void jsonRpcErrorIsReportedWithCode() {
         server().createContext("/api/v1/rpc", exchange -> respond(exchange, 200,
                 "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-4,\"message\":\"Failed to send message due to untrusted identities\",\"data\":null},\"id\":\"1\"}"));
-        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null);
+        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null, null);
 
         SignalCliException e = assertThrows(SignalCliException.class,
                 () -> client.sendMessage(new SignalRecipient.NoteToSelf(), "x", List.of()));
@@ -150,7 +150,7 @@ class SignalCliHttpApiTest {
     @Test
     void rejectedHostHeaderIsCommunicationErrorWithHint() {
         server().createContext("/api/v1/rpc", exchange -> respond(exchange, 421, ""));
-        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null);
+        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null, null);
 
         SignalCliException e = assertThrows(SignalCliException.class, client::listGroups);
 
@@ -161,7 +161,7 @@ class SignalCliHttpApiTest {
     @Test
     void unreachableDaemonIsCommunicationError() {
         server().stop(0);
-        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null);
+        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null, null);
 
         SignalCliException e = assertThrows(SignalCliException.class, client::listContacts);
 
@@ -172,7 +172,7 @@ class SignalCliHttpApiTest {
     void listGroupsParsesResult() throws Exception {
         server().createContext("/api/v1/rpc", exchange -> respond(exchange, 200,
                 "{\"jsonrpc\":\"2.0\",\"result\":[{\"id\":\"Pmpi+EfP=\",\"name\":\"My Group\",\"isMember\":true,\"isBlocked\":false,\"members\":[]}],\"id\":\"1\"}"));
-        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null);
+        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null, null);
 
         List<Group> groups = client.listGroups();
 
@@ -180,10 +180,68 @@ class SignalCliHttpApiTest {
     }
 
     @Test
+    void sendFailureIncludesReasonPerRecipient() {
+        server().createContext("/api/v1/rpc", exchange -> respond(exchange, 200,
+                "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-1,\"message\":\"Failed to send message\",\"data\":{\"response\":"
+                        + "{\"timestamp\":1,\"results\":[{\"recipientAddress\":{\"number\":\"+4922\"},\"type\":\"UNREGISTERED_FAILURE\"}]}}},\"id\":\"1\"}"));
+        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null, null);
+
+        SignalCliException e = assertThrows(SignalCliException.class,
+                () -> client.sendMessage(new SignalRecipient.Individual("+4922"), "x", List.of()));
+
+        assertTrue(String.valueOf(e.getMessage()).contains("UNREGISTERED_FAILURE"), e.getMessage());
+    }
+
+    @Test
+    void sendsAuthorizationHeader() throws Exception {
+        BlockingQueue<String> headers = new LinkedBlockingQueue<>();
+        server().createContext("/api/v1/rpc", exchange -> {
+            headers.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
+            respond(exchange, 200, "{\"jsonrpc\":\"2.0\",\"result\":[],\"id\":\"1\"}");
+        });
+        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null, "Basic dTpw");
+
+        client.listContacts();
+
+        assertEquals("Basic dTpw", headers.poll(WAIT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void doesNotFollowRedirects() {
+        BlockingQueue<String> redirectedRequests = new LinkedBlockingQueue<>();
+        server().createContext("/api/v1/rpc", exchange -> {
+            exchange.getResponseHeaders().add("Location", baseUri.resolve("elsewhere").toString());
+            respond(exchange, 307, "");
+        });
+        server().createContext("/elsewhere", exchange -> {
+            redirectedRequests.add("redirected");
+            respond(exchange, 200, "{\"jsonrpc\":\"2.0\",\"result\":[],\"id\":\"1\"}");
+        });
+        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null, "Basic dTpw");
+
+        SignalCliException e = assertThrows(SignalCliException.class, client::listContacts);
+
+        assertTrue(String.valueOf(e.getMessage()).contains("redirected"), e.getMessage());
+        assertTrue(redirectedRequests.isEmpty());
+    }
+
+    @Test
+    void acceptsLargeResponses() throws Exception {
+        // larger than the 2 MiB a Jetty ContentResponse buffers by default
+        String members = "\"x\",".repeat(600_000) + "\"x\"";
+        server().createContext("/api/v1/rpc", exchange -> respond(exchange, 200,
+                "{\"jsonrpc\":\"2.0\",\"result\":[{\"id\":\"a=\",\"name\":\"Big\",\"isMember\":true,\"isBlocked\":false,\"members\":["
+                        + members + "]}],\"id\":\"1\"}"));
+        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri, null, null);
+
+        assertEquals(List.of(new Group("a=", "Big", true, false)), client.listGroups());
+    }
+
+    @Test
     void keepsPathPrefixOfBaseUri() throws Exception {
         server().createContext("/signal/api/v1/rpc",
                 exchange -> respond(exchange, 200, "{\"jsonrpc\":\"2.0\",\"result\":[],\"id\":\"1\"}"));
-        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri.resolve("signal/"), null);
+        SignalCliRpcClient client = new SignalCliRpcClient(httpClient, gson, baseUri.resolve("signal/"), null, null);
 
         assertEquals(List.of(), client.listContacts());
     }
@@ -248,7 +306,7 @@ class SignalCliHttpApiTest {
             }
         });
         RecordingListener listener = new RecordingListener();
-        SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, "+49 11", scheduler, listener);
+        SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, "+4911", null, scheduler, listener);
 
         stream.start();
         try {
@@ -265,7 +323,7 @@ class SignalCliHttpApiTest {
         Map<String, @Nullable String> second = requests.poll(WAIT_SECONDS, TimeUnit.SECONDS);
         assertNotNull(first);
         assertNotNull(second);
-        assertEquals("account=%2B49+11", first.get("query"));
+        assertEquals("account=%2B4911", first.get("query"));
         assertEquals("null", first.get("lastEventId"));
         assertEquals("run-1", second.get("lastEventId"));
     }
@@ -274,7 +332,26 @@ class SignalCliHttpApiTest {
     void rejectedRequestIsReportedAsConfigurationProblem() throws Exception {
         server().createContext("/api/v1/events", exchange -> respond(exchange, 400, ""));
         RecordingListener listener = new RecordingListener();
-        SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, "+4999", scheduler, listener);
+        SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, "+4999", null, scheduler, listener);
+
+        stream.start();
+        try {
+            assertEquals("disconnected:true", listener.next());
+        } finally {
+            stream.stop();
+        }
+    }
+
+    @Test
+    void responseOfOtherContentTypeIsReportedAsConfigurationProblem() throws Exception {
+        server().createContext("/api/v1/events", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/html");
+            exchange.sendResponseHeaders(200, 0);
+            writeEvent(exchange, "<html>Please log in</html>");
+            exchange.close();
+        });
+        RecordingListener listener = new RecordingListener();
+        SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, null, null, scheduler, listener);
 
         stream.start();
         try {
@@ -298,7 +375,7 @@ class SignalCliHttpApiTest {
             exchange.close();
         });
         RecordingListener listener = new RecordingListener();
-        SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, null, scheduler, listener);
+        SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, null, null, scheduler, listener);
 
         stream.start();
         assertTrue(requestReceived.await(WAIT_SECONDS, TimeUnit.SECONDS));

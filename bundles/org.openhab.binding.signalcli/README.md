@@ -36,23 +36,27 @@ signal-cli -a +4917012345678 register
 signal-cli -a +4917012345678 verify 123-456
 ```
 
-Messages from your own account are not delivered as received messages.
-If you want to send commands to openHAB from your own phone, register a separate number for signal-cli.
+Which option to choose matters for receiving:
+
+- A linked device receives **all** messages sent to your account, including your private conversations. openHAB then shows them in the channels of the `account` bridge, see [Security and Privacy](#security-and-privacy).
+- Messages you write yourself, on your phone or another linked device, are not delivered as received messages. If you want to send commands to openHAB from your own phone, register a separate number for signal-cli.
 
 ### Start the Daemon
 
 Start signal-cli as daemon with the HTTP interface:
 
 ```shell
-signal-cli -a +4917012345678 daemon --http=127.0.0.1:8080
+signal-cli -a +4917012345678 daemon --http=127.0.0.1:8080 --receive-mode=on-connection
 ```
 
 - `-a` selects the account. Without it the daemon serves all local accounts and the account has to be set in the bridge configuration.
 - `--http=HOST:PORT` sets the address to listen on. signal-cli only accepts requests whose `Host` header matches this address, so use the same host name in the bridge URL. If openHAB runs on another machine, bind the daemon to `0.0.0.0` (which disables this check).
+- `--receive-mode=on-connection` makes signal-cli fetch messages from the Signal servers only while openHAB is connected. Without it, messages arriving while openHAB is not connected (e.g. during a restart of openHAB) are fetched by the daemon and never reach openHAB.
 - The daemon must keep running; run it as systemd service or container.
 
-The HTTP interface of signal-cli has **no authentication**: everybody who can reach the port can send messages in your name and read your incoming messages.
-Only make it reachable from the openHAB host, e.g. by binding it to `127.0.0.1` or by using a firewall or a reverse proxy with authentication.
+The HTTP interface of signal-cli has **no authentication and no encryption**: everybody who can reach the port can send messages in your name and read your incoming messages.
+Run the daemon on the openHAB host and bind it to `127.0.0.1` if possible.
+If openHAB has to reach it over the network, put it behind a reverse proxy providing HTTPS and HTTP Basic authentication, and set the user name and password in the bridge configuration.
 
 ## Supported Things
 
@@ -72,13 +76,16 @@ The `account` bridge itself has to be added manually.
 
 ### `account` Bridge Configuration
 
-| Name      | Type | Description                                                                                              | Default                 | Required |
-|-----------|------|----------------------------------------------------------------------------------------------------------|-------------------------|----------|
-| `url`     | text | Base URL of the signal-cli daemon. A path prefix of a reverse proxy is kept, e.g. `https://host/signal`. | `http://localhost:8080` | yes      |
-| `account` | text | Phone number (e.g. `+4917012345678`) or ACI of the account. Only needed if the daemon runs without `-a`. |                         | no       |
+| Name       | Type | Description                                                                                              | Default                 | Required |
+|------------|------|----------------------------------------------------------------------------------------------------------|-------------------------|----------|
+| `url`      | text | Base URL of the signal-cli daemon. A path prefix of a reverse proxy is kept, e.g. `https://host/signal`. | `http://localhost:8080` | yes      |
+| `account`  | text | Phone number (e.g. `+4917012345678`) or ACI of the account. Only needed if the daemon runs without `-a`. |                         | no       |
+| `username` | text | User name for HTTP Basic authentication of a reverse proxy in front of the daemon (advanced).            |                         | no       |
+| `password` | text | Password for HTTP Basic authentication (advanced).                                                       |                         | no       |
 
 The bridge is online as long as the event stream to the daemon is connected.
 If the connection is lost, the binding reconnects with an increasing delay of up to five minutes.
+Redirects are not followed; configure the final URL of the daemon.
 
 ### `contact` Thing Configuration
 
@@ -87,6 +94,7 @@ If the connection is lost, the binding reconnects with an increasing delay of up
 | `recipient` | text | Phone number in international format (e.g. `+4917012345678`), ACI or username of the contact. |         | yes      |
 
 Received messages are assigned to a contact by phone number or ACI.
+The ACI always works, the phone number only if signal-cli knows the number of the sender, which depends on the privacy settings of the sender.
 For a contact configured by username, messages can be sent, but received messages are not shown.
 
 ### `group` Thing Configuration
@@ -155,6 +163,8 @@ An attachment can be given as
 openHAB loads the attachment and passes its content to signal-cli, so the daemon does not need access to the file or URL.
 Attachments are limited to 25 MiB.
 
+Rules run with the permissions of openHAB: never use text of a received message as attachment, as the sender could make openHAB send any file openHAB can read or any URL it can reach.
+
 ## Full Example
 
 ### Thing Configuration
@@ -206,5 +216,10 @@ then
 end
 ```
 
-Anybody who knows the number of the account can send messages to it.
-When rules react to received messages, check the sender, e.g. by using the trigger channel of a `contact` thing as above instead of the one of the bridge.
+## Security and Privacy
+
+- **Access to the daemon:** signal-cli does not protect its HTTP interface, see [Start the Daemon](#start-the-daemon).
+- **Check the sender:** Anybody who knows the number or username of the account can send messages to it. When rules react to received messages, use the channels of a `contact` or `group` thing as in the example above, not those of the bridge. The sender name is chosen by the sender and must not be used to identify them; phone number and ACI are verified by Signal.
+- **Old messages:** Messages sent while signal-cli or openHAB was not running are delivered later, possibly days later. Rules executing critical commands, such as opening a door, should compare the `timestamp` of the event with the current time. Note that this timestamp is set by the device of the sender.
+- **Message content in openHAB:** Text and sender of received messages become item states when the channels are linked. Item states are written to `events.log` and may be stored by persistence services. With a linked device this applies to all your incoming messages; link the channels of the bridge only if you want that, or use a separate number for signal-cli.
+- **Sent messages:** A failed message is logged with its recipient, but never with its text.

@@ -20,6 +20,7 @@ import java.util.Map;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.Test;
+import org.openhab.binding.signalcli.internal.api.SignalRecipient;
 import org.openhab.binding.signalcli.internal.api.dto.SignalCliDto.ReceiveEvent;
 
 import com.google.gson.Gson;
@@ -65,7 +66,8 @@ class ReceivedMessageTest {
         assertEquals("Pmpi+EfP=", message.groupId());
         assertEquals("11111111-1111-4111-8111-111111111111", message.sender());
         assertTrue(message.isInGroup("Pmpi+EfP="));
-        assertFalse(message.isDirectMessageFrom("11111111-1111-4111-8111-111111111111"));
+        assertFalse(
+                message.isDirectMessageFrom(new SignalRecipient.Individual("11111111-1111-4111-8111-111111111111")));
     }
 
     @Test
@@ -92,9 +94,10 @@ class ReceivedMessageTest {
         ReceivedMessage message = new ReceivedMessage("+33", "11111111-1111-4111-8111-111111111111", null, null, "x",
                 Instant.EPOCH);
 
-        assertTrue(message.isDirectMessageFrom("+33"));
-        assertTrue(message.isDirectMessageFrom("11111111-1111-4111-8111-111111111111".toUpperCase()));
-        assertFalse(message.isDirectMessageFrom("+34"));
+        assertTrue(message.isDirectMessageFrom(new SignalRecipient.Individual("+33")));
+        assertTrue(message.isDirectMessageFrom(
+                new SignalRecipient.Individual("11111111-1111-4111-8111-111111111111".toUpperCase())));
+        assertFalse(message.isDirectMessageFrom(new SignalRecipient.Individual("+34")));
     }
 
     @Test

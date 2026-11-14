@@ -65,6 +65,15 @@ class AttachmentLoaderTest {
     }
 
     @Test
+    void derivesMimeTypeFromFileNameOrContent() {
+        byte[] png = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0 };
+
+        assertTrue(AttachmentLoader.encode(new byte[] { 1 }, null, "snapshot.jpg").startsWith("data:image/jpeg;"));
+        assertTrue(AttachmentLoader.encode(png, "application/octet-stream", null).startsWith("data:image/png;"));
+        assertTrue(AttachmentLoader.encode(png, "image/webp", "x.jpg").startsWith("data:image/webp;"));
+    }
+
+    @Test
     void omitsMissingFileName() {
         assertEquals("data:image/png;base64,AQI=", AttachmentLoader.encode(new byte[] { 1, 2 }, "image/png", null));
     }

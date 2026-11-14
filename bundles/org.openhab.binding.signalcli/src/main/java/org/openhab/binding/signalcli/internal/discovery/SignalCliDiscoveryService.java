@@ -14,6 +14,7 @@ package org.openhab.binding.signalcli.internal.discovery;
 
 import static org.openhab.binding.signalcli.internal.SignalCliBindingConstants.*;
 
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 
@@ -51,8 +52,14 @@ public class SignalCliDiscoveryService extends AbstractThingHandlerDiscoveryServ
 
     @Override
     protected void startScan() {
+        // the requests can take a while, so the caller (e.g. a REST request of the UI) is not blocked
+        scheduler.execute(this::scan);
+    }
+
+    private void scan() {
         SignalCliAccountHandler handler = thingHandler;
         ThingUID bridgeUID = handler.getThing().getUID();
+        Instant scanStart = Instant.now();
         try {
             for (Contact contact : handler.listContacts()) {
                 discoverContact(bridgeUID, contact);
@@ -60,6 +67,8 @@ public class SignalCliDiscoveryService extends AbstractThingHandlerDiscoveryServ
             for (Group group : handler.listGroups()) {
                 discoverGroup(bridgeUID, group);
             }
+            // only after a complete scan, so a failed request does not remove valid results
+            removeOlderResults(scanStart, bridgeUID);
         } catch (SignalCliException e) {
             logger.debug("Discovery of Signal contacts and groups failed: {}", e.getMessage());
         } catch (InterruptedException e) {

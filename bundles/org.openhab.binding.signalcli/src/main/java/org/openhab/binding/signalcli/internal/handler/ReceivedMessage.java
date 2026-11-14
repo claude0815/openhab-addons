@@ -18,6 +18,7 @@ import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.binding.signalcli.internal.api.SignalRecipient;
 import org.openhab.binding.signalcli.internal.api.dto.SignalCliDto.DataMessage;
 import org.openhab.binding.signalcli.internal.api.dto.SignalCliDto.Envelope;
 import org.openhab.binding.signalcli.internal.api.dto.SignalCliDto.GroupInfo;
@@ -81,10 +82,10 @@ public record ReceivedMessage(@Nullable String senderNumber, @Nullable String se
     }
 
     /**
-     * @return {@code true} if the message was sent directly (not in a group) by the given phone number or ACI
+     * @return {@code true} if the message was sent directly (not in a group) by the given contact
      */
-    public boolean isDirectMessageFrom(String identifier) {
-        return groupId == null && (identifier.equals(senderNumber) || identifier.equalsIgnoreCase(senderUuid));
+    public boolean isDirectMessageFrom(SignalRecipient.Individual contact) {
+        return groupId == null && contact.matches(senderNumber, senderUuid);
     }
 
     /**

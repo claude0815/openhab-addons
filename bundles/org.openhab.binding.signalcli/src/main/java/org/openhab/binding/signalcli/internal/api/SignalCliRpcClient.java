@@ -18,6 +18,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -27,6 +29,8 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
 import org.eclipse.jetty.client.api.ContentResponse;
+import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.util.FutureResponseListener;
 import org.eclipse.jetty.client.util.StringContentProvider;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
@@ -56,6 +60,8 @@ public class SignalCliRpcClient {
 
     // Sending can take a while, e.g. for large attachments or when signal-cli has to fetch pre-keys first
     private static final long REQUEST_TIMEOUT_SECONDS = 60;
+    /** The list of groups contains all members of all groups, so it can exceed Jetty's default limit of 2 MiB. */
+    private static final int MAX_RESPONSE_SIZE = 16 * 1024 * 1024;
 
     private final Logger logger = LoggerFactory.getLogger(SignalCliRpcClient.class);
 
@@ -63,17 +69,21 @@ public class SignalCliRpcClient {
     private final Gson gson;
     private final URI rpcUri;
     private final @Nullable String account;
+    private final @Nullable String authorization;
     private final AtomicLong requestId = new AtomicLong();
 
     /**
      * @param baseUri base URI of the daemon ending with a slash, e.g. {@code http://localhost:8080/}
      * @param account account to address in multi-account mode, or {@code null} for a single-account daemon
+     * @param authorization value of the {@code Authorization} header, or {@code null} to send none
      */
-    public SignalCliRpcClient(HttpClient httpClient, Gson gson, URI baseUri, @Nullable String account) {
+    public SignalCliRpcClient(HttpClient httpClient, Gson gson, URI baseUri, @Nullable String account,
+            @Nullable String authorization) {
         this.httpClient = httpClient;
         this.gson = gson;
         this.rpcUri = baseUri.resolve(RPC_PATH);
         this.account = account;
+        this.authorization = authorization;
     }
 
     /**
@@ -123,13 +133,25 @@ public class SignalCliRpcClient {
         String id = Long.toString(requestId.incrementAndGet());
         String body = gson.toJson(new JsonRpcRequest("2.0", method, params, id));
 
+        // redirects are not followed, so the request body and credentials are only sent to the configured host
+        Request request = httpClient.newRequest(rpcUri).method(HttpMethod.POST).followRedirects(false)
+                .header(HttpHeader.ACCEPT, "application/json")
+                .content(new StringContentProvider("application/json", body, StandardCharsets.UTF_8))
+                .timeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        String localAuthorization = authorization;
+        if (localAuthorization != null) {
+            request.header(HttpHeader.AUTHORIZATION, localAuthorization);
+        }
+        FutureResponseListener listener = new FutureResponseListener(request, MAX_RESPONSE_SIZE);
+        request.send(listener);
         ContentResponse response;
         try {
-            response = httpClient.newRequest(rpcUri).method(HttpMethod.POST)
-                    .header(HttpHeader.ACCEPT, "application/json")
-                    .content(new StringContentProvider("application/json", body, StandardCharsets.UTF_8))
-                    .timeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).send();
+            response = listener.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            request.abort(e);
+            throw e;
         } catch (TimeoutException e) {
+            request.abort(e);
             throw new SignalCliException("Timeout waiting for signal-cli daemon", e);
         } catch (ExecutionException e) {
             Throwable cause = Objects.requireNonNullElse(e.getCause(), e);
@@ -152,13 +174,40 @@ public class SignalCliRpcClient {
         }
         JsonRpcError error = rpcResponse.error();
         if (error != null) {
-            throw new SignalCliException(error.message() + " (code " + error.code() + ")", error.code());
+            throw new SignalCliException(
+                    error.message() + " (code " + error.code() + describeFailures(error.data()) + ")", error.code());
         }
         JsonElement result = rpcResponse.result();
         if (result == null) {
             throw new SignalCliException("Response from signal-cli daemon contains no result", null);
         }
         return result;
+    }
+
+    /**
+     * A failed {@code send} reports the reason per recipient in {@code error.data.response.results[].type}, e.g.
+     * {@code UNREGISTERED_FAILURE} or {@code IDENTITY_FAILURE}.
+     *
+     * @return the distinct failure types as suffix for an error message, or an empty string if there are none
+     */
+    private static String describeFailures(@Nullable JsonElement data) {
+        try {
+            if (data == null || !data.isJsonObject()) {
+                return "";
+            }
+            JsonElement results = data.getAsJsonObject().getAsJsonObject("response").get("results");
+            Set<String> types = new TreeSet<>();
+            for (JsonElement result : results.getAsJsonArray()) {
+                String type = result.getAsJsonObject().get("type").getAsString();
+                if (!"SUCCESS".equals(type)) {
+                    types.add(type);
+                }
+            }
+            return types.isEmpty() ? "" : ", " + String.join(", ", types);
+        } catch (RuntimeException e) {
+            // the details are optional and their structure depends on the command
+            return "";
+        }
     }
 
     private <T> T parse(JsonElement json, TypeToken<T> type) throws SignalCliException {
@@ -182,6 +231,11 @@ public class SignalCliRpcClient {
                 "signal-cli rejected the host name of the URL; use the address the daemon is bound to or bind it to 0.0.0.0";
             case HttpStatus.NOT_FOUND_404 -> "Endpoint not found; is the daemon started with --http?";
             case HttpStatus.BAD_REQUEST_400 -> "Request rejected by signal-cli; check the configured account";
+            case HttpStatus.UNAUTHORIZED_401, HttpStatus.FORBIDDEN_403 ->
+                "Access denied (HTTP status " + status + "); check the configured user name and password";
+            case HttpStatus.MOVED_PERMANENTLY_301, HttpStatus.FOUND_302, HttpStatus.SEE_OTHER_303,
+                    HttpStatus.TEMPORARY_REDIRECT_307, HttpStatus.PERMANENT_REDIRECT_308 ->
+                "The URL is redirected (HTTP status " + status + "); configure the final URL";
             default -> "Unexpected HTTP status " + status + " from signal-cli daemon";
         };
     }
