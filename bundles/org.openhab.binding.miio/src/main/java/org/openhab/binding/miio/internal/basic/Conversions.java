@@ -15,6 +15,7 @@ package org.openhab.binding.miio.internal.basic;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -38,11 +39,14 @@ import com.google.gson.JsonPrimitive;
  *
  * @author Marcel Verpaalen - Initial contribution
  * @author Marcel Verpaalen - Add path and member selection to getJsonElement
+ * @author Marcel Verpaalen - Add decodeUnicode
+ * @author Marcel Verpaalen - Add property names to addBrightToHSV
  */
 @NonNullByDefault
 public class Conversions {
     private static final Logger LOGGER = LoggerFactory.getLogger(Conversions.class);
     private static final Pattern PATH_SEGMENT = Pattern.compile("([^\\[\\]{}]*)(?:\\[(\\*|\\d{1,9})\\])?");
+    private static final Pattern UNICODE_CHAR = Pattern.compile("[uU]([0-9a-fA-F]{4})");
 
     /**
      * Converts a RGB+brightness input to a HSV value.
@@ -63,23 +67,23 @@ public class Conversions {
 
     /**
      * Adds the brightness info (from separate channel) to a HSV value.
-     * *
      *
-     * @param RGB
-     * @param map with device variables containing the brightness info
-     * @param report brightness 0 on power off
+     * @param rgbValue RGB integer
+     * @param deviceVariables map with device variables containing the brightness and power info
+     * @param sources brightness property and, to report brightness 0 on power off, power property
      * @return HSV
      */
     private static JsonElement addBrightToHSV(JsonElement rgbValue, @Nullable Map<String, Object> deviceVariables,
-            boolean powerDependent) throws ClassCastException, IllegalStateException {
+            List<String> sources) throws ClassCastException, IllegalStateException {
         int bright = 100;
         if (deviceVariables != null) {
-            JsonElement lastBright = (JsonElement) deviceVariables.getOrDefault("bright", new JsonPrimitive(100));
-            bright = lastBright.getAsInt();
-            if (powerDependent) {
-                String lastPower = ((JsonElement) deviceVariables.getOrDefault("power", new JsonPrimitive("on")))
+            JsonElement lastBright = (JsonElement) deviceVariables.getOrDefault(sources.get(0), new JsonPrimitive(100));
+            bright = Math.clamp(lastBright.getAsInt(), 0, 100);
+            if (sources.size() > 1) {
+                String lastPower = ((JsonElement) deviceVariables.getOrDefault(sources.get(1), new JsonPrimitive(true)))
                         .getAsString();
-                if (lastPower.toLowerCase().contentEquals("off")) {
+                // legacy devices report on/off, MIoT devices a boolean
+                if ("off".equalsIgnoreCase(lastPower) || "false".equalsIgnoreCase(lastPower)) {
                     bright = 0;
                 }
             }
@@ -92,6 +96,27 @@ public class Conversions {
             return new JsonPrimitive(hsb.toFullString());
         }
         return rgbValue;
+    }
+
+    /**
+     * Returns the properties an addBrightToHSV transformation reads: the brightness and, for addBrightToHSVPower, the
+     * power property. Empty for other transformations.
+     */
+    public static List<String> getSourceProperties(String transformation) {
+        int separator = transformation.indexOf('-');
+        String name = separator < 0 ? transformation : transformation.substring(0, separator);
+        boolean powerDependent = "addBrightToHSVPower".equalsIgnoreCase(name);
+        if (!powerDependent && !"addBrightToHSV".equalsIgnoreCase(name)) {
+            return List.of();
+        }
+        String[] names = separator < 0 ? new String[0] : transformation.substring(separator + 1).split(",", -1);
+        String bright = propertyName(names, 0, "bright");
+        return powerDependent ? List.of(bright, propertyName(names, 1, "power")) : List.of(bright);
+    }
+
+    private static String propertyName(String[] names, int index, String defaultName) {
+        String name = index < names.length ? names[index].trim() : "";
+        return name.isEmpty() ? defaultName : name;
     }
 
     public static JsonElement deviceDataTab(JsonElement deviceLog, @Nullable Map<String, Object> deviceVariables)
@@ -164,6 +189,18 @@ public class Conversions {
             double value = value12.getAsDouble();
             return new JsonPrimitive(value / 1.2);
         }
+    }
+
+    /**
+     * Decodes text in which characters are written as {@code u} plus 4 hex digits, like {@code u0064u0065u006du006f}
+     * for {@code demo}, as some devices (e.g. Careli fryers) store recipe names. Same rule as the Mi Home plugin.
+     */
+    private static JsonElement decodeUnicode(JsonElement value) {
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            return value;
+        }
+        return new JsonPrimitive(UNICODE_CHAR.matcher(value.getAsString())
+                .replaceAll(m -> Matcher.quoteReplacement(String.valueOf((char) Integer.parseInt(m.group(1), 16)))));
     }
 
     /**
@@ -358,14 +395,18 @@ public class Conversions {
 
     public static JsonElement execute(String transformation, JsonElement value, Map<String, Object> deviceVariables) {
         try {
-            if (transformation.toUpperCase().startsWith("GETJSONELEMENT")) {
+            if (transformation.toUpperCase(Locale.ROOT).startsWith("GETJSONELEMENT")) {
                 if (transformation.length() > 15) {
                     return getJsonElement(transformation.substring(15), value);
                 } else {
                     LOGGER.info("Transformation {} missing element. Returning '{}'", transformation, value.toString());
                 }
             }
-            switch (transformation.toUpperCase()) {
+            List<String> sources = getSourceProperties(transformation);
+            if (!sources.isEmpty()) {
+                return addBrightToHSV(value, deviceVariables, sources);
+            }
+            switch (transformation.toUpperCase(Locale.ROOT)) {
                 case "YEELIGHTSCENEID":
                     return yeelightSceneConversion(value);
                 case "SECONDSTOHOURS":
@@ -376,16 +417,14 @@ public class Conversions {
                     return divideHundred(value);
                 case "TANKLEVEL":
                     return tankLevel(value);
-                case "ADDBRIGHTTOHSV":
-                    return addBrightToHSV(value, deviceVariables, false);
-                case "ADDBRIGHTTOHSVPOWER":
-                    return addBrightToHSV(value, deviceVariables, true);
                 case "BRGBTOHSV":
                     return bRGBtoHSV(value);
                 case "DEVICEDATATAB":
                     return deviceDataTab(value, deviceVariables);
                 case "GETDIDELEMENT":
                     return getDidElement(value, deviceVariables);
+                case "DECODEUNICODE":
+                    return decodeUnicode(value);
                 default:
                     LOGGER.debug("Transformation {} not found. Returning '{}'", transformation, value.toString());
                     return value;

@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -79,6 +80,36 @@ public class ConversionsTest {
         transformedResponse = Conversions.execute(transformation, value, deviceVariables);
         assertNotNull(transformedResponse);
         assertEquals(value, transformedResponse);
+    }
+
+    @Test
+    public void decodeUnicodeTest() {
+        Map<String, Object> deviceVariables = Collections.emptyMap();
+        assertEquals(new JsonPrimitive("demo"),
+                Conversions.execute("decodeUnicode", new JsonPrimitive("u0064u0065u006du006f"), deviceVariables));
+        assertEquals(new JsonPrimitive("薯条 1"),
+                Conversions.execute("decodeUnicode", new JsonPrimitive("u85afu6761u0020U0031"), deviceVariables));
+        assertEquals(new JsonPrimitive("$1 \\x"),
+                Conversions.execute("decodeUnicode", new JsonPrimitive("u0024u0031 \\x"), deviceVariables));
+        assertEquals(new JsonPrimitive(""),
+                Conversions.execute("decodeUnicode", new JsonPrimitive(""), deviceVariables));
+        assertEquals(new JsonPrimitive(12),
+                Conversions.execute("decodeUnicode", new JsonPrimitive(12), deviceVariables));
+    }
+
+    @Test
+    @SuppressWarnings("PMD.SetDefaultLocale")
+    public void transformationNameIgnoresDefaultLocale() {
+        Locale defaultLocale = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr"));
+            assertEquals(new JsonPrimitive("demo"), Conversions.execute("decodeUnicode",
+                    new JsonPrimitive("u0064u0065u006du006f"), Collections.emptyMap()));
+            assertEquals(new JsonPrimitive("Fries"), Conversions.execute("getJsonElement-recipeName",
+                    JsonParser.parseString("{\"recipeName\":\"Fries\"}"), Collections.emptyMap()));
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
     }
 
     @Test
@@ -347,5 +378,74 @@ public class ConversionsTest {
         }
         JsonElement noJson = new JsonPrimitive("{broken");
         assertEquals(noJson, Conversions.execute("DeviceDataTab", noJson, deviceVariables));
+    }
+
+    private static String addBright(String transformation, JsonElement value, Map<String, Object> deviceVariables) {
+        return Conversions.execute(transformation, value, deviceVariables).getAsString();
+    }
+
+    @Test
+    public void addBrightToHsvUsesDefaultPropertiesTest() {
+        Map<String, Object> deviceVariables = Map.of("bright", new JsonPrimitive(50), "power", new JsonPrimitive("off"),
+                "brightness", new JsonPrimitive(20), "on", new JsonPrimitive(true));
+        JsonElement blue = new JsonPrimitive(255);
+
+        assertEquals("240.000,100,50", addBright("addBrightToHSV", blue, deviceVariables));
+        assertEquals("240.000,100,0", addBright("addBrightToHSVPower", blue, deviceVariables));
+        assertEquals("240.000,100,50", addBright("addBrightToHSV", new JsonPrimitive("255"), deviceVariables));
+    }
+
+    @Test
+    public void addBrightToHsvUsesNamedPropertiesTest() {
+        Map<String, Object> deviceVariables = Map.of("bright", new JsonPrimitive(50), "power", new JsonPrimitive("off"),
+                "init-brightness", new JsonPrimitive(20), "on1", new JsonPrimitive(true));
+        JsonElement blue = new JsonPrimitive(255);
+
+        assertEquals("240.000,100,20", addBright("addBrightToHSV-init-brightness", blue, deviceVariables));
+        assertEquals("240.000,100,20", addBright("addBrightToHSVPower-init-brightness,on1", blue, deviceVariables));
+        assertEquals("240.000,100,20", addBright("ADDBRIGHTTOHSVPOWER-init-brightness, on1", blue, deviceVariables));
+        // an omitted name keeps its default
+        assertEquals("240.000,100,0", addBright("addBrightToHSVPower-init-brightness", blue, deviceVariables));
+        assertEquals("240.000,100,50", addBright("addBrightToHSVPower-,on1", blue, deviceVariables));
+    }
+
+    @Test
+    public void addBrightToHsvPowerValuesTest() {
+        JsonElement blue = new JsonPrimitive(255);
+        for (JsonElement off : List.of(new JsonPrimitive(false), new JsonPrimitive("off"), new JsonPrimitive("OFF"),
+                new JsonPrimitive("false"))) {
+            assertEquals("240.000,100,0", addBright("addBrightToHSVPower-brightness,on", blue, Map.of("on", off)),
+                    off.toString());
+        }
+        for (JsonElement on : List.of(new JsonPrimitive(true), new JsonPrimitive("on"))) {
+            assertEquals("240.000,100,100", addBright("addBrightToHSVPower-brightness,on", blue, Map.of("on", on)),
+                    on.toString());
+        }
+    }
+
+    @Test
+    public void addBrightToHsvMissingVariablesTest() {
+        JsonElement blue = new JsonPrimitive(255);
+
+        assertEquals("240.000,100,100", addBright("addBrightToHSV", blue, Map.of()));
+        assertEquals("240.000,100,100", addBright("addBrightToHSVPower-brightness,on", blue, Map.of()));
+    }
+
+    @Test
+    public void addBrightToHsvLimitsBrightnessTest() {
+        JsonElement blue = new JsonPrimitive(255);
+
+        assertEquals("240.000,100,100", addBright("addBrightToHSV", blue, Map.of("bright", new JsonPrimitive(2700))));
+        assertEquals("240.000,100,0", addBright("addBrightToHSV", blue, Map.of("bright", new JsonPrimitive(-1))));
+    }
+
+    @Test
+    public void addBrightToHsvUnsupportedValueTest() {
+        JsonElement blue = new JsonPrimitive(255);
+        JsonElement noColor = new JsonPrimitive("abc");
+
+        assertEquals(noColor, Conversions.execute("addBrightToHSV", noColor, Map.of()));
+        assertEquals(blue, Conversions.execute("addBrightToHSV", blue, Map.of("bright", new JsonPrimitive("abc"))));
+        assertEquals(blue, Conversions.execute("addBrightToHSV", blue, Map.of("bright", new JsonObject())));
     }
 }
