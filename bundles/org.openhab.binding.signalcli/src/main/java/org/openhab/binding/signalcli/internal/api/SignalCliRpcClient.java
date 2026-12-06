@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -27,11 +28,11 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.CompletableResponseListener;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.FutureResponseListener;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
@@ -135,18 +136,17 @@ public class SignalCliRpcClient {
 
         // redirects are not followed, so the request body and credentials are only sent to the configured host
         Request request = httpClient.newRequest(rpcUri).method(HttpMethod.POST).followRedirects(false)
-                .header(HttpHeader.ACCEPT, "application/json")
-                .content(new StringContentProvider("application/json", body, StandardCharsets.UTF_8))
+                .headers(h -> h.put(HttpHeader.ACCEPT, "application/json"))
+                .body(new StringRequestContent("application/json", body, StandardCharsets.UTF_8))
                 .timeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         String localAuthorization = authorization;
         if (localAuthorization != null) {
-            request.header(HttpHeader.AUTHORIZATION, localAuthorization);
+            request.headers(h -> h.put(HttpHeader.AUTHORIZATION, localAuthorization));
         }
-        FutureResponseListener listener = new FutureResponseListener(request, MAX_RESPONSE_SIZE);
-        request.send(listener);
+        CompletableFuture<ContentResponse> future = new CompletableResponseListener(request, MAX_RESPONSE_SIZE).send();
         ContentResponse response;
         try {
-            response = listener.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            response = future.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             request.abort(e);
             throw e;

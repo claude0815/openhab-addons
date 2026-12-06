@@ -158,7 +158,7 @@ public class SignalCliRecipientHandler extends BaseThingHandler {
         boolean matches = switch (localRecipient) {
             case SignalRecipient.Individual individual -> message.isDirectMessageFrom(individual);
             case SignalRecipient.Group group -> message.isInGroup(group.groupId());
-            case SignalRecipient.NoteToSelf noteToSelf -> false;
+            case SignalRecipient.NoteToSelf() -> false;
             case null -> false;
         };
         if (matches) {

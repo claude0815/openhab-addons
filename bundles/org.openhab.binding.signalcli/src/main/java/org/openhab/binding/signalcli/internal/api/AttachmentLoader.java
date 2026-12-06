@@ -25,16 +25,17 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.CompletableResponseListener;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.FutureResponseListener;
+import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpStatus;
 
 /**
@@ -79,11 +80,11 @@ public class AttachmentLoader {
 
     private String download(String url) throws IOException, InterruptedException {
         Request request = httpClient.newRequest(url).timeout(DOWNLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        FutureResponseListener listener = new FutureResponseListener(request, MAX_ATTACHMENT_SIZE);
-        request.send(listener);
+        CompletableFuture<ContentResponse> future = new CompletableResponseListener(request, MAX_ATTACHMENT_SIZE)
+                .send();
         ContentResponse response;
         try {
-            response = listener.get(DOWNLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            response = future.get(DOWNLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             request.abort(e);
             throw e;

@@ -26,9 +26,9 @@ import java.util.concurrent.TimeUnit;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.api.Response;
-import org.eclipse.jetty.client.api.Result;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.Response;
+import org.eclipse.jetty.client.Result;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
@@ -150,14 +150,15 @@ public class SignalCliEventStream {
             }
             // redirects are not followed, so credentials are only sent to the configured host
             request = httpClient.newRequest(eventsUri).method(HttpMethod.GET).followRedirects(false)
-                    .header(HttpHeader.ACCEPT, EVENT_STREAM_TYPE).idleTimeout(IDLE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                    .headers(h -> h.put(HttpHeader.ACCEPT, EVENT_STREAM_TYPE))
+                    .idleTimeout(IDLE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             String localAuthorization = authorization;
             if (localAuthorization != null) {
-                request.header(HttpHeader.AUTHORIZATION, localAuthorization);
+                request.headers(h -> h.put(HttpHeader.AUTHORIZATION, localAuthorization));
             }
             String eventId = lastEventId;
             if (eventId != null) {
-                request.header("Last-Event-ID", eventId);
+                request.headers(h -> h.put("Last-Event-ID", eventId));
             }
             currentRequest = request;
         }
@@ -172,7 +173,7 @@ public class SignalCliEventStream {
         }
     }
 
-    private class StreamListener extends Response.Listener.Adapter {
+    private class StreamListener implements Response.Listener {
 
         private final Request request;
         private final ServerSentEventParser parser = new ServerSentEventParser(this::onServerSentEvent);

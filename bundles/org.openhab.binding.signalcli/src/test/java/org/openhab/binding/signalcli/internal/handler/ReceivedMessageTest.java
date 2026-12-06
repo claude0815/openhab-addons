@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -153,7 +154,7 @@ class ReceivedMessageTest {
 
         assertTrue(message.isDirectMessageFrom(new SignalRecipient.Individual("+33")));
         assertTrue(message.isDirectMessageFrom(
-                new SignalRecipient.Individual("11111111-1111-4111-8111-111111111111".toUpperCase())));
+                new SignalRecipient.Individual("11111111-1111-4111-8111-111111111111".toUpperCase(Locale.ROOT))));
         assertFalse(message.isDirectMessageFrom(new SignalRecipient.Individual("+34")));
     }
 

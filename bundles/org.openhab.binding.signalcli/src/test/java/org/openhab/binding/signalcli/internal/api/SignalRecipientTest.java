@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -67,7 +68,7 @@ class SignalRecipientTest {
         String aci = "11111111-1111-4111-8111-111111111111";
 
         assertTrue(new SignalRecipient.Individual("+49 (170) 123-4567").matches("+491701234567", null));
-        assertTrue(new SignalRecipient.Individual(aci.toUpperCase()).matches(null, aci));
+        assertTrue(new SignalRecipient.Individual(aci.toUpperCase(Locale.ROOT)).matches(null, aci));
         assertFalse(new SignalRecipient.Individual("+491701234567").matches("+491701234568", aci));
         assertFalse(new SignalRecipient.Individual("alice.42").matches("+491701234567", aci));
         assertFalse(new SignalRecipient.Individual("+491701234567").matches(null, null));
