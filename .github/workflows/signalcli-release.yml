@@ -1,6 +1,7 @@
 # Builds the signalcli binding for a tag "signalcli-v<version>" and attaches it to the GitHub release of that tag,
-# together with a descriptor for openHAB's "Json 3rd Party Add-on Service":
-# https://github.com/<owner>/<repo>/releases/latest/download/signalcli-addons.json
+# together with descriptors for openHAB's "Json 3rd Party Add-on Service":
+#   openHAB 5.3: https://github.com/<owner>/<repo>/releases/latest/download/signalcli-addons.json
+#   openHAB 5.2: https://github.com/<owner>/<repo>/releases/latest/download/signalcli-addons-5.2.json
 # The release is created if only the tag is pushed, or completed if it was created in the GitHub UI.
 name: signalcli Release
 
@@ -14,15 +15,28 @@ on:
 permissions:
   contents: write
 
+env:
+  # openhab-addons release the openHAB 5.2 variant is built against
+  OPENHAB_52_REF: '5.2.5'
+
 jobs:
   release:
     name: Build and Release
     if: startsWith(github.ref_name, 'signalcli-v')
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          path: main
+
+      - name: Checkout openHAB 5.2
+        uses: actions/checkout@v7
+        with:
+          repository: openhab/openhab-addons
+          ref: ${{ env.OPENHAB_52_REF }}
+          path: oh52
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -30,9 +44,17 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
           cache: 'maven'
+          cache-dependency-path: 'main/pom.xml'
 
-      - name: Build
+      - name: Build for openHAB 5.3
+        working-directory: main
         run: mvn -B -pl :org.openhab.binding.signalcli -am install -DskipChecks
+
+      - name: Build for openHAB 5.2
+        run: |
+          bash main/.github/signalcli/backport-5.2.sh main/bundles/org.openhab.binding.signalcli oh52
+          cd oh52
+          mvn -B -pl :org.openhab.binding.signalcli -am install -DskipChecks -Dspotless.check.skip=true
 
       - name: Publish Release
         env:
@@ -42,33 +64,44 @@ jobs:
         run: |
           set -euo pipefail
           version="${TAG#signalcli-v}"
-          jar="org.openhab.binding.signalcli-${version}.jar"
-          cp "$(find bundles/org.openhab.binding.signalcli/target -maxdepth 1 -name 'org.openhab.binding.signalcli-*.jar' ! -name '*-sources.jar')" "$jar"
 
-          jq -n \
-            --arg version "$version" \
-            --arg url "https://github.com/${REPO}/releases/download/${TAG}/${jar}" \
-            --arg link "https://github.com/${REPO}/tree/${TAG}/bundles/org.openhab.binding.signalcli" \
-            '[{
-              uid: "signalcli",
-              id: "signalcli",
-              type: "binding",
-              title: "Signal (signal-cli) Binding",
-              description: "Sends and receives Signal messages through a signal-cli daemon. Requires openHAB 5.3.",
-              keywords: "signal,signal-cli,messenger,notification",
-              version: $version,
-              author: "Max Mustermann",
-              maturity: "beta",
-              connection: "cloud",
-              content_type: "application/vnd.openhab.bundle",
-              url: $url,
-              link: $link
-            }]' > signalcli-addons.json
+          # <checkout> <jar suffix> <descriptor> <openHAB version>
+          package() {
+            local jar="org.openhab.binding.signalcli-${version}$2.jar"
+            cp "$(find "$1/bundles/org.openhab.binding.signalcli/target" -maxdepth 1 \
+              -name 'org.openhab.binding.signalcli-*.jar' ! -name '*-sources.jar')" "$jar"
+            jq -n \
+              --arg version "$version" \
+              --arg description "Sends and receives Signal messages through a signal-cli daemon. Built for openHAB $4." \
+              --arg url "https://github.com/${REPO}/releases/download/${TAG}/${jar}" \
+              --arg link "https://github.com/${REPO}/tree/${TAG}/bundles/org.openhab.binding.signalcli" \
+              '[{
+                uid: "signalcli",
+                id: "signalcli",
+                type: "binding",
+                title: "Signal (signal-cli) Binding",
+                description: $description,
+                keywords: "signal,signal-cli,messenger,notification",
+                version: $version,
+                author: "Max Mustermann",
+                maturity: "beta",
+                connection: "cloud",
+                content_type: "application/vnd.openhab.bundle",
+                url: $url,
+                link: $link
+              }]' > "$3"
+            files+=("$jar" "$3")
+          }
+
+          files=()
+          package main "" signalcli-addons.json 5.3
+          package oh52 "-oh5.2" signalcli-addons-5.2.json 5.2
 
           if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$jar" signalcli-addons.json --repo "$REPO" --clobber
+            gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
           else
-            gh release create "$TAG" "$jar" signalcli-addons.json --repo "$REPO" --latest \
+            base="https://github.com/${REPO}/releases/latest/download"
+            gh release create "$TAG" "${files[@]}" --repo "$REPO" --latest \
               --title "Signal (signal-cli) Binding ${version}" \
-              --notes "Install via openHAB's Json 3rd Party Add-on Service with the URL https://github.com/${REPO}/releases/latest/download/signalcli-addons.json"
+              --notes "Install via openHAB's Json 3rd Party Add-on Service with the URL ${base}/signalcli-addons.json (openHAB 5.3) or ${base}/signalcli-addons-5.2.json (openHAB 5.2)."
           fi
