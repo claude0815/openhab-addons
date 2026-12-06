@@ -49,7 +49,7 @@ import org.slf4j.LoggerFactory;
  * @author Max Mustermann - Initial contribution
  */
 @NonNullByDefault
-public class SignalCliEventStream {
+public class SignalCliEventStream implements MessageReceiver {
 
     public static final String EVENTS_PATH = "api/v1/events";
 
@@ -63,28 +63,13 @@ public class SignalCliEventStream {
     static final long INITIAL_RECONNECT_DELAY_SECONDS = 5;
     static final long MAX_RECONNECT_DELAY_SECONDS = 300;
 
-    /**
-     * Callbacks of the event stream. They are called from Jetty or scheduler threads and must not block.
-     */
-    public interface Listener {
-        void onConnected();
-
-        void onEvent(String type, String data);
-
-        /**
-         * @param configurationProblem {@code true} if the daemon rejected the request in a way that most likely
-         *            needs a change of the configuration
-         */
-        void onDisconnected(String reason, boolean configurationProblem);
-    }
-
     private final Logger logger = LoggerFactory.getLogger(SignalCliEventStream.class);
 
     private final HttpClient httpClient;
     private final URI eventsUri;
     private final @Nullable String authorization;
     private final ScheduledExecutorService scheduler;
-    private final Listener listener;
+    private final ReceiveListener listener;
 
     private final Object lock = new Object();
     private boolean running;
@@ -100,7 +85,7 @@ public class SignalCliEventStream {
      * @param authorization value of the {@code Authorization} header, or {@code null} to send none
      */
     public SignalCliEventStream(HttpClient httpClient, URI baseUri, @Nullable String account,
-            @Nullable String authorization, ScheduledExecutorService scheduler, Listener listener) {
+            @Nullable String authorization, ScheduledExecutorService scheduler, ReceiveListener listener) {
         this.httpClient = httpClient;
         this.authorization = authorization;
         this.eventsUri = baseUri.resolve(account == null ? EVENTS_PATH
@@ -109,6 +94,7 @@ public class SignalCliEventStream {
         this.listener = listener;
     }
 
+    @Override
     public void start() {
         synchronized (lock) {
             if (running) {
@@ -120,9 +106,7 @@ public class SignalCliEventStream {
         connect();
     }
 
-    /**
-     * Closes the connection and cancels pending reconnects. No callbacks are invoked for the closed connection.
-     */
+    @Override
     public void stop() {
         Request request;
         ScheduledFuture<?> job;

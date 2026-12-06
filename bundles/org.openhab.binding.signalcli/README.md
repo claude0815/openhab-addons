@@ -3,10 +3,14 @@
 This binding sends and receives [Signal](https://signal.org) messages through [signal-cli](https://github.com/AsamK/signal-cli), an unofficial command line client for Signal.
 
 The binding does not implement the Signal protocol itself.
-It talks to a signal-cli daemon running in HTTP mode, which can run on the openHAB host, on another machine or in a container:
+It talks to one of these servers, which can run on the openHAB host, on another machine or in a container:
 
-- Messages are sent with the JSON-RPC endpoint `/api/v1/rpc`.
-- Received messages are pushed by the daemon via the Server-Sent Events endpoint `/api/v1/events`.
+- **signal-cli daemon** started with `--http`:
+  Messages are sent with the JSON-RPC endpoint `/api/v1/rpc`, received messages are pushed via the Server-Sent Events endpoint `/api/v1/events`.
+- **[signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api)**, a popular container providing a REST API on top of signal-cli:
+  Messages are sent with `/v2/send`, received messages are pushed via a WebSocket in `json-rpc` mode of the container, or fetched periodically in the other modes.
+
+If you already use signal-cli-rest-api, keep it; otherwise the signal-cli daemon is the simpler setup.
 
 Features:
 
@@ -19,13 +23,14 @@ Features:
 ### Install signal-cli
 
 Install signal-cli as described in its [installation guide](https://github.com/AsamK/signal-cli#installation), or use one of the community container images.
+If you use signal-cli-rest-api, it already contains signal-cli; see [Option 2](#option-2-use-signal-cli-rest-api).
 signal-cli 0.14.9 or newer is recommended: from this version on, messages received while the connection to openHAB was interrupted are delivered after reconnecting.
 
 ### Register or Link an Account
 
 signal-cli needs its own Signal account.
 You can either register a separate phone number, or link signal-cli as an additional device to your existing account, like Signal Desktop.
-Both are done once on the command line, see the signal-cli [quickstart](https://github.com/AsamK/signal-cli#usage):
+Both are done once on the command line, see the signal-cli [quickstart](https://github.com/AsamK/signal-cli#usage), or with the API of signal-cli-rest-api:
 
 ```shell
 # Option 1: link signal-cli to an existing account; scan the printed URI as QR code with the Signal app
@@ -41,7 +46,7 @@ Which option to choose matters for receiving:
 - A linked device receives **all** messages sent to your account, including your private conversations. openHAB then shows them in the channels of the `account` bridge, see [Security and Privacy](#security-and-privacy).
 - Messages you write yourself on your phone or another linked device are ignored, except those you write to yourself in the "Note to Self" conversation. With a linked device, "Note to Self" is therefore the way to send commands to openHAB from your own phone; add a `contact` thing with your own number to receive them.
 
-### Start the Daemon
+### Option 1: Start the signal-cli Daemon
 
 Start signal-cli as daemon with the HTTP interface:
 
@@ -54,15 +59,29 @@ signal-cli -a +4917012345678 daemon --http=127.0.0.1:8080 --receive-mode=on-conn
 - `--receive-mode=on-connection` makes signal-cli fetch messages from the Signal servers only while openHAB is connected. Without it, messages arriving while openHAB is not connected (e.g. during a restart of openHAB) are fetched by the daemon and never reach openHAB.
 - The daemon must keep running; run it as systemd service or container.
 
-The HTTP interface of signal-cli has **no authentication and no encryption**: everybody who can reach the port can send messages in your name and read your incoming messages.
-Run the daemon on the openHAB host and bind it to `127.0.0.1` if possible.
+### Option 2: Use signal-cli-rest-api
+
+Run the container as described in its [documentation](https://github.com/bbernhard/signal-cli-rest-api), and register or link the account with it.
+Set `apiType` of the bridge to `rest` and `account` to the phone number of the account.
+
+The binding detects the mode of the container (`MODE` environment variable) when connecting:
+
+- `json-rpc` (recommended): received messages are pushed to openHAB via a WebSocket immediately.
+- `normal` and `native`: received messages are fetched every `pollingInterval` seconds.
+  Each request starts signal-cli in the container, which takes a few seconds and causes considerable load, especially in `normal` mode.
+  Fetched messages are removed from the container, so other applications polling the same container do not get them anymore.
+
+### Securing the Server
+
+Neither the HTTP interface of signal-cli nor signal-cli-rest-api have **authentication or encryption**: everybody who can reach the port can send messages in your name and read your incoming messages.
+Run the server on the openHAB host and bind it to `127.0.0.1` if possible.
 If openHAB has to reach it over the network, put it behind a reverse proxy providing HTTPS and HTTP Basic authentication, and set the user name and password in the bridge configuration.
 
 ## Supported Things
 
 | Thing Type | Description                                                                         |
 |------------|-------------------------------------------------------------------------------------|
-| `account`  | Bridge for a Signal account served by a signal-cli daemon. Required for all others. |
+| `account`  | Bridge for a Signal account served by a signal-cli daemon or signal-cli-rest-api. Required for all others. |
 | `contact`  | A conversation with a single contact.                                               |
 | `group`    | A group the account is a member of.                                                 |
 
@@ -76,17 +95,19 @@ The `account` bridge itself has to be added manually.
 
 ### `account` Bridge Configuration
 
-| Name            | Type    | Description                                                                                                  | Default                 | Required |
-|-----------------|---------|--------------------------------------------------------------------------------------------------------------|-------------------------|----------|
-| `url`           | text    | Base URL of the signal-cli daemon. A path prefix of a reverse proxy is kept, e.g. `https://host/signal`.     | `http://localhost:8080` | yes      |
-| `account`       | text    | Phone number (e.g. `+4917012345678`) or ACI of the account. Only needed if the daemon runs without `-a`.     |                         | no       |
-| `username`      | text    | User name for HTTP Basic authentication of a reverse proxy in front of the daemon (advanced).                |                         | no       |
-| `password`      | text    | Password for HTTP Basic authentication (advanced).                                                           |                         | no       |
-| `maxMessageAge` | integer | Received messages older than this number of seconds are ignored, `0` accepts messages of any age (advanced). | 300                     | no       |
+| Name              | Type    | Description                                                                                                                                                            | Default                 | Required |
+|-------------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------|----------|
+| `apiType`         | text    | Server: `jsonrpc` for the signal-cli daemon, `rest` for signal-cli-rest-api.                                                                                           | `jsonrpc`               | yes      |
+| `url`             | text    | Base URL of the server. A path prefix of a reverse proxy is kept, e.g. `https://host/signal`.                                                                          | `http://localhost:8080` | yes      |
+| `account`         | text    | Phone number of the account (e.g. `+4917012345678`). Required for signal-cli-rest-api; for the daemon only if it runs without `-a`, where the ACI can be used as well. |                         | no       |
+| `username`        | text    | User name for HTTP Basic authentication of a reverse proxy in front of the server (advanced).                                                                          |                         | no       |
+| `password`        | text    | Password for HTTP Basic authentication (advanced).                                                                                                                     |                         | no       |
+| `maxMessageAge`   | integer | Received messages older than this number of seconds are ignored, `0` accepts messages of any age (advanced).                                                           | 300                     | no       |
+| `pollingInterval` | integer | Interval in seconds for fetching received messages from signal-cli-rest-api if it does not run in `json-rpc` mode, at least 5 (advanced).                              | 30                      | no       |
 
-The bridge is online as long as the event stream to the daemon is connected.
+The bridge is online as long as the connection for receiving messages works: the event stream of the daemon, the WebSocket of signal-cli-rest-api, or the periodic requests in its other modes.
 If the connection is lost, the binding reconnects with an increasing delay of up to five minutes.
-Redirects are not followed; configure the final URL of the daemon.
+Redirects are not followed; configure the final URL of the server.
 
 Messages sent while signal-cli or openHAB was not running are delivered later, possibly days later.
 To keep rules from executing outdated commands, messages are ignored if the Signal server received them more than `maxMessageAge` seconds ago.
@@ -104,9 +125,9 @@ For a contact configured by username, messages can be sent, but received message
 
 ### `group` Thing Configuration
 
-| Name      | Type | Description                                                              | Default | Required |
-|-----------|------|--------------------------------------------------------------------------|---------|----------|
-| `groupId` | text | Base64 encoded group ID, as shown by `signal-cli -a ACCOUNT listGroups`. |         | yes      |
+| Name      | Type | Description                                                                                                                  | Default | Required |
+|-----------|------|------------------------------------------------------------------------------------------------------------------------------|---------|----------|
+| `groupId` | text | Base64 encoded group ID, as shown by `signal-cli -a ACCOUNT listGroups`, or the group ID of signal-cli-rest-api (`group.…`). |         | yes      |
 
 ## Channels
 
@@ -130,6 +151,7 @@ The event of the `message-received` channel is a JSON object, which can be read 
 ```
 
 `senderName` and `groupId` are omitted if unknown or not applicable.
+`groupId` is always the group ID of signal-cli, also with signal-cli-rest-api.
 `timestamp` is the time the message was sent, in milliseconds since the epoch.
 
 ## Actions
@@ -147,6 +169,7 @@ Messages can be sent from rules with the actions of the things.
 | `sendNoteToSelf(message)`                                      | Sends a message to the own account.    |
 
 `recipient` is a phone number in international format, an ACI or a username.
+`groupId` is the base64 encoded group ID of signal-cli or the group ID of signal-cli-rest-api (`group.…`).
 
 ### Actions of `contact` and `group` Things
 
@@ -175,6 +198,7 @@ Rules run with the permissions of openHAB: never use text of a received message 
 ### Thing Configuration
 
 ```java
+// with signal-cli-rest-api: [ apiType="rest", url="http://127.0.0.1:8080", account="+4917000000000" ]
 Bridge signalcli:account:home "Signal" [ url="http://127.0.0.1:8080" ] {
     Thing contact alice "Alice" [ recipient="+4917012345678" ]
     Thing group family "Family" [ groupId="Pmpi+EfPWmsxiomLe9Nx2XF9HOE483p6iKiFj65iMwI=" ]
@@ -223,7 +247,7 @@ end
 
 ## Security and Privacy
 
-- **Access to the daemon:** signal-cli does not protect its HTTP interface, see [Start the Daemon](#start-the-daemon).
+- **Access to the server:** neither signal-cli nor signal-cli-rest-api protect their HTTP interface, see [Securing the Server](#securing-the-server).
 - **Check the sender:** Anybody who knows the number or username of the account can send messages to it. When rules react to received messages, use the channels of a `contact` or `group` thing as in the example above, not those of the bridge. The sender name is chosen by the sender and must not be used to identify them; phone number and ACI are verified by Signal.
 - **Old messages:** Delayed messages are ignored as configured with `maxMessageAge` of the bridge. Only set it to `0` if no rule executes critical commands, such as opening a door. The `timestamp` of the event is set by the device of the sender and is not suitable for such a check.
 - **Message content in openHAB:** Text and sender of received messages become item states when the channels are linked. Item states are written to `events.log` and may be stored by persistence services. With a linked device this applies to all your incoming messages; link the channels of the bridge only if you want that, or use a separate number for signal-cli.

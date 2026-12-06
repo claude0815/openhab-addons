@@ -17,9 +17,11 @@ import static org.openhab.binding.signalcli.internal.SignalCliBindingConstants.*
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.websocket.client.WebSocketClient;
 import org.openhab.binding.signalcli.internal.handler.SignalCliAccountHandler;
 import org.openhab.binding.signalcli.internal.handler.SignalCliRecipientHandler;
 import org.openhab.core.io.net.http.HttpClientFactory;
+import org.openhab.core.io.net.http.WebSocketFactory;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingTypeUID;
@@ -41,10 +43,13 @@ import org.osgi.service.component.annotations.Reference;
 public class SignalCliHandlerFactory extends BaseThingHandlerFactory {
 
     private final HttpClient httpClient;
+    private final WebSocketClient webSocketClient;
 
     @Activate
-    public SignalCliHandlerFactory(@Reference HttpClientFactory httpClientFactory) {
+    public SignalCliHandlerFactory(@Reference HttpClientFactory httpClientFactory,
+            @Reference WebSocketFactory webSocketFactory) {
         this.httpClient = httpClientFactory.getCommonHttpClient();
+        this.webSocketClient = webSocketFactory.getCommonWebSocketClient();
     }
 
     @Override
@@ -56,7 +61,7 @@ public class SignalCliHandlerFactory extends BaseThingHandlerFactory {
     protected @Nullable ThingHandler createHandler(Thing thing) {
         ThingTypeUID thingTypeUID = thing.getThingTypeUID();
         if (THING_TYPE_ACCOUNT.equals(thingTypeUID) && thing instanceof Bridge bridge) {
-            return new SignalCliAccountHandler(bridge, httpClient);
+            return new SignalCliAccountHandler(bridge, httpClient, webSocketClient);
         }
         if (RECIPIENT_THING_TYPES.contains(thingTypeUID)) {
             return new SignalCliRecipientHandler(thing);

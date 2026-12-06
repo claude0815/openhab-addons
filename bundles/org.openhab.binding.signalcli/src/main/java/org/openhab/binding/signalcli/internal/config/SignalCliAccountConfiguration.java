@@ -22,10 +22,21 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 @NonNullByDefault
 public class SignalCliAccountConfiguration {
 
-    /** Base URL of the signal-cli HTTP daemon, e.g. {@code http://localhost:8080}. */
+    /** Interface of signal-cli's own HTTP daemon ({@code daemon --http}). */
+    public static final String API_TYPE_JSON_RPC = "jsonrpc";
+    /** REST API of the signal-cli-rest-api container. */
+    public static final String API_TYPE_REST = "rest";
+
+    /** Kind of server the binding talks to, {@link #API_TYPE_JSON_RPC} or {@link #API_TYPE_REST}. */
+    public String apiType = API_TYPE_JSON_RPC;
+
+    /** Base URL of the signal-cli HTTP daemon or of signal-cli-rest-api, e.g. {@code http://localhost:8080}. */
     public String url = "http://localhost:8080";
 
-    /** Account (phone number or ACI) to use; only required if the daemon runs in multi-account mode. */
+    /**
+     * Account (phone number or ACI) to use; required for signal-cli-rest-api, and for the daemon only in
+     * multi-account mode.
+     */
     public String account = "";
 
     /** User name for HTTP Basic authentication, if the daemon is protected by a reverse proxy. */
@@ -36,4 +47,7 @@ public class SignalCliAccountConfiguration {
 
     /** Received messages older than this number of seconds are ignored; 0 disables the check. */
     public int maxMessageAge = 300;
+
+    /** Interval in seconds for fetching messages from signal-cli-rest-api if it does not run in json-rpc mode. */
+    public int pollingInterval = 30;
 }

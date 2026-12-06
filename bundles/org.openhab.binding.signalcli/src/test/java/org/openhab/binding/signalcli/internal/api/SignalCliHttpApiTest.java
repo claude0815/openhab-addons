@@ -248,31 +248,6 @@ class SignalCliHttpApiTest {
 
     // Server-Sent Events
 
-    private static class RecordingListener implements SignalCliEventStream.Listener {
-        final BlockingQueue<String> calls = new LinkedBlockingQueue<>();
-
-        @Override
-        public void onConnected() {
-            calls.add("connected");
-        }
-
-        @Override
-        public void onEvent(String type, String data) {
-            calls.add(type + ":" + data);
-        }
-
-        @Override
-        public void onDisconnected(String reason, boolean configurationProblem) {
-            calls.add("disconnected:" + configurationProblem);
-        }
-
-        String next() throws InterruptedException {
-            String call = calls.poll(WAIT_SECONDS, TimeUnit.SECONDS);
-            assertNotNull(call, "Expected callback was not invoked");
-            return call;
-        }
-    }
-
     private static void startEventStream(HttpExchange exchange) throws IOException {
         exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
         exchange.sendResponseHeaders(200, 0);
@@ -305,7 +280,7 @@ class SignalCliHttpApiTest {
                 exchange.close();
             }
         });
-        RecordingListener listener = new RecordingListener();
+        RecordingListener listener = new RecordingListener(WAIT_SECONDS);
         SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, "+4911", null, scheduler, listener);
 
         stream.start();
@@ -331,7 +306,7 @@ class SignalCliHttpApiTest {
     @Test
     void rejectedRequestIsReportedAsConfigurationProblem() throws Exception {
         server().createContext("/api/v1/events", exchange -> respond(exchange, 400, ""));
-        RecordingListener listener = new RecordingListener();
+        RecordingListener listener = new RecordingListener(WAIT_SECONDS);
         SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, "+4999", null, scheduler, listener);
 
         stream.start();
@@ -350,7 +325,7 @@ class SignalCliHttpApiTest {
             writeEvent(exchange, "<html>Please log in</html>");
             exchange.close();
         });
-        RecordingListener listener = new RecordingListener();
+        RecordingListener listener = new RecordingListener(WAIT_SECONDS);
         SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, null, null, scheduler, listener);
 
         stream.start();
@@ -374,7 +349,7 @@ class SignalCliHttpApiTest {
             }
             exchange.close();
         });
-        RecordingListener listener = new RecordingListener();
+        RecordingListener listener = new RecordingListener(WAIT_SECONDS);
         SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, null, null, scheduler, listener);
 
         stream.start();
@@ -383,6 +358,6 @@ class SignalCliHttpApiTest {
         stream.stop();
 
         // a disconnect callback would be delivered right after the abort; give it a bounded chance to show up
-        assertNull(listener.calls.poll(2, TimeUnit.SECONDS));
+        assertNull(listener.poll(2));
     }
 }

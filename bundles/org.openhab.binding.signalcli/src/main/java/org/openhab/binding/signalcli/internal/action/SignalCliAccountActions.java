@@ -17,6 +17,7 @@ import java.util.List;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.openhab.binding.signalcli.internal.api.RestApiClient;
 import org.openhab.binding.signalcli.internal.api.SignalCliException;
 import org.openhab.binding.signalcli.internal.api.SignalRecipient;
 import org.openhab.binding.signalcli.internal.handler.SignalCliAccountHandler;
@@ -82,7 +83,7 @@ public class SignalCliAccountActions implements ThingActions {
             logger.warn("Cannot send Signal message: no group id given");
             return false;
         }
-        return send(new SignalRecipient.Group(groupId.trim()), message, attachment);
+        return send(new SignalRecipient.Group(RestApiClient.toSignalCliGroupId(groupId.trim())), message, attachment);
     }
 
     @RuleAction(label = "@text/action.sendNoteToSelf.label", description = "@text/action.sendNoteToSelf.description")

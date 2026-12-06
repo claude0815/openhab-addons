@@ -28,8 +28,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.websocket.client.WebSocketClient;
 import org.openhab.binding.signalcli.internal.action.SignalCliAccountActions;
 import org.openhab.binding.signalcli.internal.api.AttachmentLoader;
+import org.openhab.binding.signalcli.internal.api.MessageReceiver;
+import org.openhab.binding.signalcli.internal.api.ReceiveListener;
+import org.openhab.binding.signalcli.internal.api.RestApiClient;
+import org.openhab.binding.signalcli.internal.api.RestApiReceiver;
+import org.openhab.binding.signalcli.internal.api.SignalApi;
 import org.openhab.binding.signalcli.internal.api.SignalCliEventStream;
 import org.openhab.binding.signalcli.internal.api.SignalCliException;
 import org.openhab.binding.signalcli.internal.api.SignalCliRpcClient;
@@ -55,10 +61,11 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 
 /**
- * Bridge handler for a Signal account served by a signal-cli daemon in HTTP mode.
+ * Bridge handler for a Signal account served by a signal-cli daemon in HTTP mode or by signal-cli-rest-api.
  * <p>
- * Messages are sent via the JSON-RPC endpoint and received via the Server-Sent Events endpoint. The status of the
- * bridge follows the state of the event stream, as it is the only permanent connection to the daemon.
+ * With the daemon, messages are sent via the JSON-RPC endpoint and received via the Server-Sent Events endpoint;
+ * with signal-cli-rest-api, they are sent via its REST API and received via a WebSocket or by polling. The status
+ * of the bridge follows the state of the receiving connection, as it is the only permanent connection.
  *
  * @author Max Mustermann - Initial contribution
  */
@@ -66,10 +73,13 @@ import com.google.gson.JsonParseException;
 public class SignalCliAccountHandler extends BaseBridgeHandler {
 
     private static final String EVENT_TYPE_RECEIVE = "receive";
+    /** Fetching messages starts signal-cli in the container, so shorter intervals would put a high load on it. */
+    private static final int MIN_POLLING_INTERVAL_SECONDS = 5;
 
     private final Logger logger = LoggerFactory.getLogger(SignalCliAccountHandler.class);
 
     private final HttpClient httpClient;
+    private final WebSocketClient webSocketClient;
     private final AttachmentLoader attachmentLoader;
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 
@@ -77,12 +87,13 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
     private final AtomicInteger generation = new AtomicInteger();
 
     private volatile Duration maxMessageAge = Duration.ZERO;
-    private volatile @Nullable SignalCliRpcClient rpcClient;
-    private @Nullable SignalCliEventStream eventStream;
+    private volatile @Nullable SignalApi api;
+    private @Nullable MessageReceiver receiver;
 
-    public SignalCliAccountHandler(Bridge bridge, HttpClient httpClient) {
+    public SignalCliAccountHandler(Bridge bridge, HttpClient httpClient, WebSocketClient webSocketClient) {
         super(bridge);
         this.httpClient = httpClient;
+        this.webSocketClient = webSocketClient;
         this.attachmentLoader = new AttachmentLoader(httpClient);
     }
 
@@ -100,22 +111,34 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
         maxMessageAge = Duration.ofSeconds(Math.max(0, config.maxMessageAge));
 
         int currentGeneration = generation.incrementAndGet();
-        rpcClient = new SignalCliRpcClient(httpClient, gson, baseUri, account, authorization);
-        SignalCliEventStream stream = new SignalCliEventStream(httpClient, baseUri, account, authorization, scheduler,
-                new EventStreamListener(currentGeneration));
-        eventStream = stream;
+        ReceiveListener listener = new EventStreamListener(currentGeneration);
+        MessageReceiver newReceiver;
+        if (SignalCliAccountConfiguration.API_TYPE_REST.equals(config.apiType)) {
+            if (account == null) {
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.missing-account");
+                return;
+            }
+            RestApiClient restClient = new RestApiClient(httpClient, gson, baseUri, account, authorization);
+            api = restClient;
+            newReceiver = new RestApiReceiver(restClient, webSocketClient, scheduler,
+                    Duration.ofSeconds(Math.max(MIN_POLLING_INTERVAL_SECONDS, config.pollingInterval)), listener);
+        } else {
+            api = new SignalCliRpcClient(httpClient, gson, baseUri, account, authorization);
+            newReceiver = new SignalCliEventStream(httpClient, baseUri, account, authorization, scheduler, listener);
+        }
+        receiver = newReceiver;
         updateStatus(ThingStatus.UNKNOWN);
-        stream.start();
+        newReceiver.start();
     }
 
     @Override
     public void dispose() {
         generation.incrementAndGet();
-        SignalCliEventStream stream = eventStream;
-        eventStream = null;
-        rpcClient = null;
-        if (stream != null) {
-            stream.stop();
+        MessageReceiver localReceiver = receiver;
+        receiver = null;
+        api = null;
+        if (localReceiver != null) {
+            localReceiver.stop();
         }
     }
 
@@ -136,7 +159,7 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
      */
     public void sendMessage(SignalRecipient recipient, String message, List<String> attachments)
             throws SignalCliException, IOException, InterruptedException {
-        SignalCliRpcClient client = getRpcClient();
+        SignalApi client = getApi();
         List<String> dataUris = new ArrayList<>(attachments.size());
         for (String attachment : attachments) {
             dataUris.add(attachmentLoader.toDataUri(attachment));
@@ -145,15 +168,15 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
     }
 
     public List<Contact> listContacts() throws SignalCliException, InterruptedException {
-        return getRpcClient().listContacts();
+        return getApi().listContacts();
     }
 
     public List<Group> listGroups() throws SignalCliException, InterruptedException {
-        return getRpcClient().listGroups();
+        return getApi().listGroups();
     }
 
-    private SignalCliRpcClient getRpcClient() throws SignalCliException {
-        SignalCliRpcClient client = rpcClient;
+    private SignalApi getApi() throws SignalCliException {
+        SignalApi client = api;
         if (client == null) {
             throw new SignalCliException("Account " + getThing().getUID() + " is not initialized", null);
         }
@@ -233,7 +256,7 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
         }
     }
 
-    private class EventStreamListener implements SignalCliEventStream.Listener {
+    private class EventStreamListener implements ReceiveListener {
 
         private final int listenerGeneration;
 

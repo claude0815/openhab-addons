@@ -5,7 +5,7 @@
 
 	<type>binding</type>
 	<name>Signal (signal-cli) Binding</name>
-	<description>Send and receive Signal messages via a signal-cli daemon.</description>
+	<description>Send and receive Signal messages via a signal-cli daemon or signal-cli-rest-api.</description>
 	<connection>cloud</connection>
 
 </addon:addon>

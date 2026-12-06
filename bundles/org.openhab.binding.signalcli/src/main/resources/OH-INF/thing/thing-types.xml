@@ -6,7 +6,7 @@
 
 	<bridge-type id="account">
 		<label>Signal Account</label>
-		<description>A Signal account served by a signal-cli daemon in HTTP mode</description>
+		<description>A Signal account served by a signal-cli daemon in HTTP mode or by signal-cli-rest-api</description>
 		<semantic-equipment-tag>WebService</semantic-equipment-tag>
 
 		<channels>
@@ -19,17 +19,29 @@
 		</channels>
 
 		<config-description>
+			<parameter name="apiType" type="text" required="true">
+				<label>Server Type</label>
+				<description>Kind of server providing the Signal account.</description>
+				<options>
+					<option value="jsonrpc">signal-cli daemon (started with --http)</option>
+					<option value="rest">signal-cli-rest-api container</option>
+				</options>
+				<default>jsonrpc</default>
+				<limitToOptions>true</limitToOptions>
+			</parameter>
 			<parameter name="url" type="text" required="true">
 				<context>url</context>
-				<label>Daemon URL</label>
-				<description>Base URL of the signal-cli daemon started with --http, e.g. http://localhost:8080.</description>
+				<label>Server URL</label>
+				<description>Base URL of the signal-cli daemon started with --http or of signal-cli-rest-api, e.g.
+					http://localhost:8080.</description>
 				<default>http://localhost:8080</default>
 			</parameter>
 			<parameter name="account" type="text">
 				<label>Account</label>
-				<description>Phone number (e.g. +4917012345678) or ACI of the account. Only required if the daemon serves
-					multiple
-					accounts (started without -a).</description>
+				<description>Phone number of the account, e.g. +4917012345678. Required for signal-cli-rest-api; for the
+					signal-cli
+					daemon only if it serves multiple accounts (started without -a), where the ACI can be used
+					as well.</description>
 			</parameter>
 			<parameter name="username" type="text">
 				<label>User Name</label>
@@ -52,6 +64,14 @@
 					accept messages of any
 					age.</description>
 				<default>300</default>
+				<advanced>true</advanced>
+			</parameter>
+			<parameter name="pollingInterval" type="integer" min="5" unit="s">
+				<label>Polling Interval</label>
+				<description>Interval for fetching received messages from signal-cli-rest-api if it does not run in json-rpc
+					mode.
+					Each request starts signal-cli in the container, so short intervals cause a high load.</description>
+				<default>30</default>
 				<advanced>true</advanced>
 			</parameter>
 		</config-description>
@@ -108,7 +128,8 @@
 		<config-description>
 			<parameter name="groupId" type="text" required="true">
 				<label>Group ID</label>
-				<description>Base64 encoded group ID as shown by "signal-cli listGroups".</description>
+				<description>Base64 encoded group ID as shown by "signal-cli listGroups", or the group ID of signal-cli-rest-api
+					("group.").</description>
 			</parameter>
 		</config-description>
 	</thing-type>

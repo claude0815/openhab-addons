@@ -21,6 +21,7 @@ import java.util.List;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.signalcli.internal.action.SignalCliRecipientActions;
+import org.openhab.binding.signalcli.internal.api.RestApiClient;
 import org.openhab.binding.signalcli.internal.api.SignalCliException;
 import org.openhab.binding.signalcli.internal.api.SignalRecipient;
 import org.openhab.binding.signalcli.internal.config.SignalCliContactConfiguration;
@@ -78,7 +79,8 @@ public class SignalCliRecipientHandler extends BaseThingHandler {
     private @Nullable SignalRecipient createRecipient() {
         if (THING_TYPE_GROUP.equals(getThing().getThingTypeUID())) {
             String groupId = getConfigAs(SignalCliGroupConfiguration.class).groupId.trim();
-            return groupId.isEmpty() ? null : new SignalRecipient.Group(groupId);
+            // the group id of signal-cli-rest-api ("group." followed by the base64 encoded group id) is accepted too
+            return groupId.isEmpty() ? null : new SignalRecipient.Group(RestApiClient.toSignalCliGroupId(groupId));
         }
         String identifier = getConfigAs(SignalCliContactConfiguration.class).recipient.trim();
         return identifier.isEmpty() ? null : new SignalRecipient.Individual(identifier);

@@ -55,7 +55,7 @@ import com.google.gson.reflect.TypeToken;
  * @author Max Mustermann - Initial contribution
  */
 @NonNullByDefault
-public class SignalCliRpcClient {
+public class SignalCliRpcClient implements SignalApi {
 
     public static final String RPC_PATH = "api/v1/rpc";
 
@@ -87,12 +87,7 @@ public class SignalCliRpcClient {
         this.authorization = authorization;
     }
 
-    /**
-     * Sends a text message, optionally with attachments.
-     *
-     * @param attachments attachments as RFC 2397 data URIs
-     * @return the timestamp of the sent message, which identifies it within the conversation
-     */
+    @Override
     public long sendMessage(SignalRecipient recipient, String message, List<String> attachments)
             throws SignalCliException, InterruptedException {
         Map<String, Object> params = new HashMap<>();
@@ -111,11 +106,13 @@ public class SignalCliRpcClient {
         }
     }
 
+    @Override
     public List<Contact> listContacts() throws SignalCliException, InterruptedException {
         return parse(call("listContacts", new HashMap<>()), new TypeToken<List<Contact>>() {
         });
     }
 
+    @Override
     public List<Group> listGroups() throws SignalCliException, InterruptedException {
         return parse(call("listGroups", new HashMap<>()), new TypeToken<List<Group>>() {
         });
