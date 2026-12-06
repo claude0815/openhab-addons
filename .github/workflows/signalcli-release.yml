@@ -1,12 +1,15 @@
-# Builds the signalcli binding for a tag "signalcli-v<version>" and publishes it as GitHub release, together with
-# a descriptor for openHAB's "Json 3rd Party Add-on Service":
+# Builds the signalcli binding for a tag "signalcli-v<version>" and attaches it to the GitHub release of that tag,
+# together with a descriptor for openHAB's "Json 3rd Party Add-on Service":
 # https://github.com/<owner>/<repo>/releases/latest/download/signalcli-addons.json
+# The release is created if only the tag is pushed, or completed if it was created in the GitHub UI.
 name: signalcli Release
 
 on:
   push:
     tags:
       - 'signalcli-v*'
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -14,6 +17,7 @@ permissions:
 jobs:
   release:
     name: Build and Release
+    if: startsWith(github.ref_name, 'signalcli-v')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -61,6 +65,10 @@ jobs:
               link: $link
             }]' > signalcli-addons.json
 
-          gh release create "$TAG" "$jar" signalcli-addons.json --repo "$REPO" --latest \
-            --title "Signal (signal-cli) Binding ${version}" \
-            --notes "Install via openHAB's Json 3rd Party Add-on Service with the URL https://github.com/${REPO}/releases/latest/download/signalcli-addons.json"
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$jar" signalcli-addons.json --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" "$jar" signalcli-addons.json --repo "$REPO" --latest \
+              --title "Signal (signal-cli) Binding ${version}" \
+              --notes "Install via openHAB's Json 3rd Party Add-on Service with the URL https://github.com/${REPO}/releases/latest/download/signalcli-addons.json"
+          fi
