@@ -12,6 +12,8 @@
  */
 package org.openhab.binding.signalcli.internal.handler;
 
+import static org.openhab.binding.signalcli.internal.SignalCliBindingConstants.CONNECTION_PROPERTIES;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -23,6 +25,7 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -89,6 +92,7 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
     private volatile Duration maxMessageAge = Duration.ZERO;
     private volatile @Nullable SignalApi api;
     private @Nullable MessageReceiver receiver;
+    private volatile @Nullable Runnable onlineListener;
 
     public SignalCliAccountHandler(Bridge bridge, HttpClient httpClient, WebSocketClient webSocketClient) {
         super(bridge);
@@ -140,6 +144,14 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
         if (localReceiver != null) {
             localReceiver.stop();
         }
+    }
+
+    /**
+     * Sets a callback that is called whenever the connection to the server has been (re)established. It is called
+     * from Jetty or scheduler threads and must not block.
+     */
+    public void setOnlineListener(@Nullable Runnable onlineListener) {
+        this.onlineListener = onlineListener;
     }
 
     @Override
@@ -269,9 +281,17 @@ public class SignalCliAccountHandler extends BaseBridgeHandler {
         }
 
         @Override
-        public void onConnected() {
+        public void onConnected(Map<String, String> properties) {
             if (isActive()) {
+                Map<String, String> thingProperties = editProperties();
+                thingProperties.keySet().removeAll(CONNECTION_PROPERTIES);
+                thingProperties.putAll(properties);
+                updateProperties(thingProperties);
                 updateStatus(ThingStatus.ONLINE);
+                Runnable localOnlineListener = onlineListener;
+                if (localOnlineListener != null) {
+                    localOnlineListener.run();
+                }
             }
         }
 

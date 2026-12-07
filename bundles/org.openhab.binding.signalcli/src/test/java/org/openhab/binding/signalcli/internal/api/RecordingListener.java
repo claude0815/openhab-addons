@@ -14,6 +14,7 @@ package org.openhab.binding.signalcli.internal.api;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -31,13 +32,15 @@ class RecordingListener implements ReceiveListener {
 
     private final BlockingQueue<String> calls = new LinkedBlockingQueue<>();
     private final long waitSeconds;
+    volatile Map<String, String> properties = Map.of();
 
     RecordingListener(long waitSeconds) {
         this.waitSeconds = waitSeconds;
     }
 
     @Override
-    public void onConnected() {
+    public void onConnected(Map<String, String> properties) {
+        this.properties = properties;
         calls.add("connected");
     }
 

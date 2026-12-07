@@ -12,6 +12,8 @@
  */
 package org.openhab.binding.signalcli.internal.api;
 
+import java.util.Map;
+
 import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
@@ -22,7 +24,11 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 @NonNullByDefault
 public interface ReceiveListener {
 
-    void onConnected();
+    /**
+     * @param properties describe the connection, see the {@code PROPERTY_*} constants of
+     *            {@link org.openhab.binding.signalcli.internal.SignalCliBindingConstants}
+     */
+    void onConnected(Map<String, String> properties);
 
     /**
      * @param type type of the event, {@code receive} for a received message

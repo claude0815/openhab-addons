@@ -12,12 +12,15 @@
  */
 package org.openhab.binding.signalcli.internal.api;
 
+import static org.openhab.binding.signalcli.internal.SignalCliBindingConstants.*;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -185,7 +188,8 @@ public class SignalCliEventStream implements MessageReceiver {
                 reconnectDelaySeconds = INITIAL_RECONNECT_DELAY_SECONDS;
             }
             logger.debug("Connected to {}", eventsUri);
-            listener.onConnected();
+            listener.onConnected(
+                    Map.of(PROPERTY_SERVER, "signal-cli daemon", PROPERTY_RECEIVE_METHOD, "Server-Sent Events"));
         }
 
         @Override

@@ -12,7 +12,11 @@
  */
 package org.openhab.binding.signalcli.internal.api;
 
+import static org.openhab.binding.signalcli.internal.SignalCliBindingConstants.*;
+
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -157,9 +161,11 @@ public class RestApiReceiver implements MessageReceiver {
     }
 
     private void onAbout(int current, About about) {
-        if (MODE_JSON_RPC.equals(about.mode())) {
+        boolean webSocketMode = MODE_JSON_RPC.equals(about.mode());
+        Map<String, String> properties = connectionProperties(about, webSocketMode);
+        if (webSocketMode) {
             RestApiWebSocket socket = new RestApiWebSocket(webSocketClient, client.receiveWebSocketUri(),
-                    client.getAuthorization(), new WebSocketListener(current));
+                    client.getAuthorization(), new WebSocketListener(current, properties));
             synchronized (lock) {
                 if (!running || connection != current) {
                     return;
@@ -171,11 +177,30 @@ public class RestApiReceiver implements MessageReceiver {
         } else {
             logger.debug("signal-cli-rest-api runs in {} mode; fetching messages every {} s", about.mode(),
                     pollingInterval.toSeconds());
-            poll(current);
+            poll(current, properties);
         }
     }
 
-    private void poll(int current) {
+    private Map<String, String> connectionProperties(About about, boolean webSocketMode) {
+        Map<String, String> properties = new HashMap<>();
+        properties.put(PROPERTY_SERVER, "signal-cli-rest-api");
+        // the fields are missing if the server is not signal-cli-rest-api or a very old version of it
+        @Nullable
+        String mode = about.mode();
+        if (mode != null) {
+            properties.put(PROPERTY_SERVER_MODE, mode);
+        }
+        @Nullable
+        String version = about.version();
+        if (version != null) {
+            properties.put(PROPERTY_SERVER_VERSION, version);
+        }
+        properties.put(PROPERTY_RECEIVE_METHOD,
+                webSocketMode ? "WebSocket" : "Polling every " + pollingInterval.toSeconds() + " s");
+        return properties;
+    }
+
+    private void poll(int current, Map<String, String> properties) {
         synchronized (lock) {
             if (!running || connection != current) {
                 return;
@@ -186,12 +211,13 @@ public class RestApiReceiver implements MessageReceiver {
             if (!isCurrent(current)) {
                 return;
             }
-            onConnected(current);
+            onConnected(current, properties);
             events.forEach(this::notifyReceived);
             synchronized (lock) {
                 if (running && connection == current) {
                     request = null;
-                    job = scheduler.schedule(() -> poll(current), pollingInterval.toMillis(), TimeUnit.MILLISECONDS);
+                    job = scheduler.schedule(() -> poll(current, properties), pollingInterval.toMillis(),
+                            TimeUnit.MILLISECONDS);
                 }
             }
         }, (reason, configurationProblem) -> {
@@ -206,7 +232,7 @@ public class RestApiReceiver implements MessageReceiver {
         }
     }
 
-    private void onConnected(int current) {
+    private void onConnected(int current, Map<String, String> properties) {
         synchronized (lock) {
             if (!running || connection != current || connected) {
                 return;
@@ -215,7 +241,7 @@ public class RestApiReceiver implements MessageReceiver {
             reconnectDelaySeconds = INITIAL_RECONNECT_DELAY_SECONDS;
         }
         logger.debug("Connected to signal-cli-rest-api");
-        listener.onConnected();
+        listener.onConnected(properties);
     }
 
     private void notifyReceived(String event) {
@@ -258,14 +284,16 @@ public class RestApiReceiver implements MessageReceiver {
     private class WebSocketListener implements RestApiWebSocket.Listener {
 
         private final int current;
+        private final Map<String, String> properties;
 
-        WebSocketListener(int current) {
+        WebSocketListener(int current, Map<String, String> properties) {
             this.current = current;
+            this.properties = properties;
         }
 
         @Override
         public void onOpen() {
-            onConnected(current);
+            onConnected(current, properties);
         }
 
         @Override

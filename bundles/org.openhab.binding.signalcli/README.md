@@ -87,7 +87,8 @@ If openHAB has to reach it over the network, put it behind a reverse proxy provi
 
 ## Discovery
 
-Contacts and groups known to signal-cli are discovered when scanning for Signal things after the `account` bridge has been added.
+Contacts and groups known to signal-cli are added to the inbox automatically when the `account` bridge comes online, and every six hours afterwards.
+A scan for Signal things in the UI discovers them immediately.
 Blocked or unregistered contacts, blocked groups and groups the account is not a member of are skipped.
 The `account` bridge itself has to be added manually.
 
@@ -108,6 +109,15 @@ The `account` bridge itself has to be added manually.
 The bridge is online as long as the connection for receiving messages works: the event stream of the daemon, the WebSocket of signal-cli-rest-api, or the periodic requests in its other modes.
 If the connection is lost, the binding reconnects with an increasing delay of up to five minutes.
 Redirects are not followed; configure the final URL of the server.
+
+While connected, the bridge shows these properties, e.g. on its page in the UI:
+
+| Property        | Description                                                                                  |
+|-----------------|----------------------------------------------------------------------------------------------|
+| `server`        | `signal-cli daemon` or `signal-cli-rest-api`.                                                |
+| `serverMode`    | Mode of signal-cli-rest-api: `json-rpc`, `native` or `normal`.                               |
+| `serverVersion` | Version of signal-cli-rest-api.                                                              |
+| `receiveMethod` | How messages are received: `Server-Sent Events`, `WebSocket` or `Polling every <n> s`.       |
 
 Messages sent while signal-cli or openHAB was not running are delivered later, possibly days later.
 To keep rules from executing outdated commands, messages are ignored if the Signal server received them more than `maxMessageAge` seconds ago.

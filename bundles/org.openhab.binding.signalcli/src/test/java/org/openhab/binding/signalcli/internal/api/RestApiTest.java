@@ -268,6 +268,8 @@ class RestApiTest {
         receiver.start();
         try {
             assertEquals("connected", listener.next());
+            assertEquals(Map.of("server", "signal-cli-rest-api", "serverMode", "normal", "receiveMethod",
+                    "Polling every 0 s"), listener.properties);
             assertEquals("receive:" + JsonParser.parseString(MESSAGE), listener.next());
             String first = queries.poll(WAIT_SECONDS, TimeUnit.SECONDS);
             assertNotNull(first);
@@ -395,6 +397,8 @@ class RestApiTest {
         receiver.start();
         try {
             assertEquals("connected", listener.next());
+            assertEquals("json-rpc", listener.properties.get("serverMode"));
+            assertEquals("WebSocket", listener.properties.get("receiveMethod"));
             // the error message is not passed on
             assertEquals("receive:" + MESSAGE, listener.next());
         } finally {

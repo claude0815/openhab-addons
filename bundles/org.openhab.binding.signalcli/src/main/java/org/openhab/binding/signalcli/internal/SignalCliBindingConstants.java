@@ -48,4 +48,12 @@ public class SignalCliBindingConstants {
     // Configuration parameters, also used as representation properties of discovered Things
     public static final String CONFIG_RECIPIENT = "recipient";
     public static final String CONFIG_GROUP_ID = "groupId";
+
+    // Properties of the account bridge describing the connection to the server
+    public static final String PROPERTY_SERVER = "server";
+    public static final String PROPERTY_SERVER_VERSION = "serverVersion";
+    public static final String PROPERTY_SERVER_MODE = "serverMode";
+    public static final String PROPERTY_RECEIVE_METHOD = "receiveMethod";
+    public static final Set<String> CONNECTION_PROPERTIES = Set.of(PROPERTY_SERVER, PROPERTY_SERVER_VERSION,
+            PROPERTY_SERVER_MODE, PROPERTY_RECEIVE_METHOD);
 }
