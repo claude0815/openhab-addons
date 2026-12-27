@@ -16,7 +16,8 @@ permissions:
   contents: write
 
 env:
-  # openhab-addons release the openHAB 5.2 variant is built against
+  # openhab-addons releases the variants are built against
+  OPENHAB_53_REF: '5.3.0'
   OPENHAB_52_REF: '5.2.5'
 
 jobs:
@@ -31,6 +32,13 @@ jobs:
         with:
           path: main
 
+      - name: Checkout openHAB 5.3
+        uses: actions/checkout@v7
+        with:
+          repository: openhab/openhab-addons
+          ref: ${{ env.OPENHAB_53_REF }}
+          path: oh53
+
       - name: Checkout openHAB 5.2
         uses: actions/checkout@v7
         with:
@@ -44,11 +52,15 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
           cache: 'maven'
-          cache-dependency-path: 'main/pom.xml'
+          cache-dependency-path: |
+            oh53/pom.xml
+            oh52/pom.xml
 
       - name: Build for openHAB 5.3
-        working-directory: main
-        run: mvn -B -pl :org.openhab.binding.signalcli -am install -DskipChecks
+        run: |
+          bash main/.github/signalcli/add-binding.sh main/bundles/org.openhab.binding.signalcli oh53
+          cd oh53
+          mvn -B -pl :org.openhab.binding.signalcli -am install -DskipChecks -Dspotless.check.skip=true
 
       - name: Build for openHAB 5.2
         run: |
@@ -72,7 +84,7 @@ jobs:
               -name 'org.openhab.binding.signalcli-*.jar' ! -name '*-sources.jar')" "$jar"
             jq -n \
               --arg version "$version" \
-              --arg description "Sends and receives Signal messages through a signal-cli daemon. Built for openHAB $4." \
+              --arg description "Sends and receives Signal messages through a signal-cli daemon or signal-cli-rest-api. Built for openHAB $4." \
               --arg url "https://github.com/${REPO}/releases/download/${TAG}/${jar}" \
               --arg link "https://github.com/${REPO}/tree/${TAG}/bundles/org.openhab.binding.signalcli" \
               '[{
@@ -94,7 +106,7 @@ jobs:
           }
 
           files=()
-          package main "" signalcli-addons.json 5.3
+          package oh53 "" signalcli-addons.json 5.3
           package oh52 "-oh5.2" signalcli-addons-5.2.json 5.2
 
           if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
